@@ -1,3 +1,4 @@
+import { recordRpcEvent } from '@rp/db/rpc-events';
 import { randomBytes } from 'node:crypto';
 import { sql } from 'kysely';
 import { describe, expect, it } from 'vitest';
@@ -114,5 +115,25 @@ describe('admin queries (rp_readonly)', () => {
     await expect(
       sql`UPDATE payments SET description = 'x' WHERE false`.execute(readonly),
     ).rejects.toThrow();
+  });
+
+  it('lists RPC provider events newest first, paging by id', async () => {
+    const ids = [newId(), newId()];
+    for (const [i, id] of ids.entries()) {
+      await recordRpcEvent(writer, {
+        id,
+        service: 'worker',
+        endpoint: `${tag}.example`,
+        kind: i === 0 ? 'down' : 'up',
+        method: 'getLatestLedger',
+        reason: i === 0 ? 'HTTP 503' : null,
+      });
+    }
+    const page = await queries.rpcEvents(null);
+    const mine = (page ?? []).filter((e) => e.endpoint === `${tag}.example`);
+    expect(mine.map((e) => e.kind)).toEqual(['up', 'down']);
+    expect(mine[1]).toMatchObject({ service: 'worker', reason: 'HTTP 503' });
+    const older = await queries.rpcEvents(ids[1] ?? null);
+    expect((older ?? []).some((e) => e.id === ids[1])).toBe(false);
   });
 });

@@ -1,3 +1,4 @@
+import { networkConstants } from '@rp/config/network';
 import { resolveSecretFiles } from '@rp/config/secret-files';
 import { ok } from '@rp/core/result';
 import { createDb, createPool } from '@rp/db/connection';
@@ -51,6 +52,8 @@ async function main(): Promise<void> {
       merchant: c.merchant,
       usdcIssuer: c.usdcIssuer,
       apiReadyUrl: c.apiReadyUrl,
+      rpcUrls: c.rpcUrls,
+      passphrase: networkConstants(c.network).passphrase,
     }),
     logger,
     now: () => new Date(),
@@ -68,7 +71,10 @@ async function main(): Promise<void> {
   process.once('SIGINT', shutdown);
 
   await app.listen({ host: '0.0.0.0', port: c.port });
-  logger.info({ network: c.network, auth: auth.mode }, 'admin started');
+  logger.info(
+    { network: c.network, auth: auth.mode, rpcProviders: c.rpcUrls.length },
+    'admin started',
+  );
 }
 
 void main();

@@ -35,6 +35,9 @@ th{color:var(--muted-fg);font-weight:500;background:var(--muted)}tr:last-child t
 .s-pending,.s-underpaid,.s-unmatched{color:var(--warn)}
 .s-expired,.s-ignored{color:var(--muted-fg)}
 .s-late_paid,.s-dead,.s-refunded{color:var(--bad)}
+.s-up{color:var(--ok)}.s-down{color:var(--bad)}
+.banner{border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;margin:0 0 12px;background:var(--card)}
+.banner.warn{border-color:var(--warn);color:var(--warn)}.banner.bad{border-color:var(--bad);color:var(--bad)}
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 20px;margin:0}
 .facts dt{color:var(--muted-fg)}.facts dd{margin:0;word-break:break-all}
 .filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
