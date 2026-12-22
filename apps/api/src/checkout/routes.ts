@@ -121,6 +121,8 @@ export function registerCheckoutRoutes(
 ): void {
   const { network } = deps.app;
   const horizon = network.horizonUrl.replace(/\/+$/, '');
+  // Shown after a wallet payment is sent, so the customer can see it on-chain right away.
+  const explorerTxUrl = `https://stellar.expert/explorer/${network.name === 'mainnet' ? 'public' : 'testnet'}/tx/`;
 
   /** Resolves a token to a payment that is within its 24 h lifetime; anything else is 404. */
   type Found =
@@ -185,6 +187,7 @@ export function registerCheckoutRoutes(
               statusUrl: `/c/${token}/status`,
               prepareUrl: `/c/${token}/prepare`,
               submitUrl: `/c/${token}/submit`,
+              explorerTxUrl,
             },
           }),
         );
@@ -226,6 +229,7 @@ export function registerCheckoutRoutes(
           statusUrl: `/c/${token}/status`,
           prepareUrl: `/c/${token}/prepare`,
           submitUrl: `/c/${token}/submit`,
+          explorerTxUrl,
         },
       });
       return reply.type('text/html; charset=utf-8').send(html);

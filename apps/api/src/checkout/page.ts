@@ -89,6 +89,57 @@ export function fact(label: string, value: string, copyId?: string, mono = true)
   return `<div><dt>${escapeHtml(label)}</dt><dd>${v}</dd></div>`;
 }
 
+type Step = readonly [id: 'connect' | 'sign' | 'send' | 'confirm', title: string, sub: string];
+
+const PAYMENT_STEPS: readonly Step[] = [
+  ['connect', 'Connect your wallet', 'Your wallet asks to share your address'],
+  ['sign', 'Approve the payment', 'Check the amount and memo, then approve it in your wallet'],
+  ['send', 'Send on Stellar', 'Usually about 5 seconds'],
+  ['confirm', 'Confirm the payment', 'StelPay matches it to this order'],
+];
+
+const SUBSCRIPTION_STEPS: readonly Step[] = [
+  ['connect', 'Connect your wallet', 'Your wallet asks to share your address'],
+  ['sign', 'Approve the subscription', 'One signature pays the first period'],
+  ['send', 'Create it on Stellar', 'The contract records it, about 5 to 10 seconds'],
+  ['confirm', 'Activate the subscription', 'StelPay sets it up for the merchant'],
+];
+
+/**
+ * What happens after "Pay with Varial": the steps (connect → approve → send → confirm), then
+ * the outcome. Server-rendered and hidden; the script only flips attributes and textContent
+ * (Trusted Types: no markup is ever built in the browser).
+ */
+export function progressPanel(kind: 'payment' | 'subscription'): string {
+  const steps = (kind === 'payment' ? PAYMENT_STEPS : SUBSCRIPTION_STEPS)
+    .map(
+      ([id, title, sub]) =>
+        `<li data-step="${id}" data-state="todo"><span class="mark" aria-hidden="true"></span><span class="step-text"><strong>${escapeHtml(title)}</strong><span class="step-sub" id="step-${id}-sub" data-default="${escapeHtml(sub)}">${escapeHtml(sub)}</span></span></li>`,
+    )
+    .join('');
+  const back =
+    kind === 'payment'
+      ? '<button type="button" class="btn" id="pay-other">Pay another way</button>'
+      : '';
+  return `<div class="progress" id="progress" hidden>
+<p class="progress-title">${kind === 'payment' ? 'Paying with Varial' : 'Subscribing with Varial'}</p>
+<ol class="steps" aria-label="Progress">${steps}</ol>
+<p id="wallet-message" class="progress-msg" role="status" aria-live="polite"></p>
+<a id="tx-link" class="tx-link" href="#" target="_blank" rel="noopener noreferrer" hidden>View the transaction on Stellar</a>
+<div class="actions" id="progress-actions" hidden>
+<button type="button" class="btn primary" id="retry">Try again</button>
+${back}
+</div>
+</div>
+<div class="result" id="result" hidden>
+<span class="result-icon" id="result-icon" data-tone="ok" aria-hidden="true"></span>
+<h2 id="result-title" tabindex="-1"></h2>
+<p id="result-text" class="result-text"></p>
+<p id="result-redirect" class="hint" aria-live="polite"></p>
+<a class="btn primary" id="result-return" href="#" hidden>Return to the merchant</a>
+</div>`;
+}
+
 export function pageHead(title: string, assets: PageAssets): string {
   const styles = assets.styles
     .map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`)
@@ -136,15 +187,18 @@ ${fact('Asset issuer', m.assetIssuer)}
 </dl>
 </div>
 <div class="pane pay">
+<div class="pay-options" id="pay-options">
 <span id="qr-title" class="visually-hidden">QR code for a Stellar payment request</span>
 <div class="qr-box">${qr}</div>
 <p class="hint center">Scan with a mobile wallet (LOBSTR, xBull…) or pay from your browser.</p>
 <div class="actions">
 <button type="button" class="btn primary" id="pay-freighter">Pay with Varial</button>
-<a class="btn" href="${escapeHtml(m.payUri)}">Open in a Stellar wallet</a>
+<a class="btn" id="open-wallet" href="${escapeHtml(m.payUri)}">Open in a Stellar wallet</a>
 </div>
 <p class="note">Always include the memo, or the payment cannot be matched.</p>
-<p id="wallet-message" class="hint center" role="status" aria-live="polite"></p>
+<p class="watching hint center"><span class="watch-dot" aria-hidden="true"></span>This page updates by itself once your payment arrives.</p>
+</div>
+${progressPanel('payment')}
 </div>
 </section>
 ${checkoutFooter()}

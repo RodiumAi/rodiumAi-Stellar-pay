@@ -854,7 +854,7 @@ Subscription (`GET /c/{token}` while `incomplete`):
 
 ### 6.3 Return to your app
 
-The page polls `GET /c/{token}/status` (every 3 s, backing off ×1.5 up to 15 s, with ETag). When `final` is true it does `window.location.assign(return_url)`: **your `return_url` exactly as you sent it, with nothing added.** So put your own reference in it, e.g. `https://app.rodiumai.example/billing/return?order=ord_8f2c`. Only the origin is checked against `RETURN_URL_ORIGINS`; path and query are yours.
+The page polls `GET /c/{token}/status` (every 3 s, backing off ×1.5 up to 15 s, with ETag; every 2 s while a wallet payment it just sent is being confirmed, and at once when the user comes back to the tab). With "Pay with Varial" the page shows each step as it happens: connect the wallet, approve, send on Stellar (with a link to the transaction), confirm. When `final` is true it shows the outcome (for example "Payment confirmed, 3.25 USDC received") with a "Return to <your host>" button, and after 5 seconds does `window.location.assign(return_url)`: **your `return_url` exactly as you sent it, with nothing added.** So put your own reference in it, e.g. `https://app.rodiumai.example/billing/return?order=ord_8f2c`. Only the origin is checked against `RETURN_URL_ORIGINS`; path and query are yours.
 
 `final` is true for payments in `confirmed`, `expired`, `late_paid`, `refunded`, and for subscriptions in any status other than `incomplete`. The user is redirected after **expiry too**, so your return page must check the real status.
 

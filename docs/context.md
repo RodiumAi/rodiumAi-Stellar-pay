@@ -646,6 +646,7 @@ One-time payment:
 2. "Pay with Freighter" lazily imports the Freighter module; the user connects, the server builds the exact payment for that address (`POST /c/{token}/prepare`, sequence from Horizon), and the user signs. Mobile wallets pay from the QR / SEP-7 link instead; the ingester matches them by memo.
 3. The browser posts the signed XDR to `POST /c/{token}/submit`. The server validates it (§13.3) and submits it to the network. The browser never talks to Stellar infrastructure directly.
 4. The page polls `GET /c/{token}/status` (ETag, backoff from 3s to 15s) and redirects to `return_url` on a final state.
+   - Changed 2026-12-22: the page used to sit unchanged until it redirected, so a customer could not tell whether anything was happening. The wallet flow now shows its steps (connect, approve, send, confirm) with the failing step and a retry on error; while a sent payment is being confirmed the page polls every 2 s; on a final state it shows the outcome and redirects after 5 s (with a button to go at once). Markup is server-rendered and hidden; the script only flips attributes and `textContent`.
 
 Subscription:
 
