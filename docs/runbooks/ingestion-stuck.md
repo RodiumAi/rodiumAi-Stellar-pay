@@ -38,10 +38,13 @@ receipts, so restarting or replaying never double-counts (`chain_receipts` is un
 2. If no pod is leader (`ingest_is_leader 0` everywhere), restart the worker:
    `kubectl -n rodium-pay rollout restart deployment/rp-worker`. The lock is session-scoped and
    is released when the old pod's session closes.
-3. **Same source, other provider.** Set `RP_STELLAR_HORIZON_URL` (or `RP_STELLAR_RPC_URL`) to
-   another provider in the overlay's `rp-config`, `kubectl apply -k infra/k8s/overlays/<env>`, then
-   restart the worker. The cursor stays valid. The RPC URL must serve the configured network
-   passphrase or the worker refuses to start; it is also used for contract events and charges.
+3. **Same source, other provider.** Set `RP_STELLAR_HORIZON_URL` to another provider in the
+   overlay's `rp-config`, `kubectl apply -k infra/k8s/overlays/<env>`, then restart the worker.
+   The cursor stays valid. RPC providers fail over on their own when
+   `RP_STELLAR_RPC_FALLBACK_URLS` lists fallbacks; to replace one, follow
+   [rpc-provider-outage.md](rpc-provider-outage.md). A provider serving another network passphrase
+   is never used (the worker refuses to start with one); RPC also carries contract events and
+   charges.
 4. **Switch source** (`horizon` ↔ `rpc`) only when no provider of the current kind works. Each
    source has its own cursor row, so tell the new one where to start:
    - Read `ledger` from the old row (`payments:horizon` or `payments:rpc`).
