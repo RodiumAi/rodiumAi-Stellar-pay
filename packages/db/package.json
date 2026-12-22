@@ -49,6 +49,11 @@
       "types": "./dist/receipts.d.ts",
       "default": "./dist/receipts.js"
     },
+    "./rpc-events": {
+      "@rp/source": "./src/rpc-events.ts",
+      "types": "./dist/rpc-events.d.ts",
+      "default": "./dist/rpc-events.js"
+    },
     "./schema": {
       "@rp/source": "./src/schema.ts",
       "types": "./dist/schema.d.ts",

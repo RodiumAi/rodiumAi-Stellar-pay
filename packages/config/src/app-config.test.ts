@@ -72,11 +72,52 @@ describe('loadConfig', () => {
     expect(result.ok && result.value.fx.supportedFiat).toEqual(['USD', 'GHS']);
   });
 
+  it('lists the primary RPC first, then the fallbacks, each once', () => {
+    const result = loadConfig({
+      ...valid,
+      RP_STELLAR_RPC_URL: 'https://a.example',
+      RP_STELLAR_RPC_FALLBACK_URLS: ' https://b.example/ , https://a.example/,https://c.example,',
+    });
+    if (!result.ok) throw new Error(result.error.issues.join('; '));
+    expect(result.value.network.rpcUrl).toBe('https://a.example');
+    expect(result.value.network.rpcUrls).toEqual([
+      'https://a.example',
+      'https://b.example/',
+      'https://c.example',
+    ]);
+  });
+
+  it('uses only the primary RPC when no fallbacks are set', () => {
+    const result = loadConfig(valid);
+    expect(result.ok && result.value.network.rpcUrls).toEqual([
+      'https://soroban-testnet.stellar.org',
+    ]);
+  });
+
   it.each<[string, Record<string, string | undefined>, string]>([
     ['missing network', { RP_STELLAR_NETWORK: undefined }, 'RP_STELLAR_NETWORK'],
     ['unknown network', { RP_STELLAR_NETWORK: 'futurenet' }, 'RP_STELLAR_NETWORK'],
     ['mainnet without RPC', { RP_STELLAR_NETWORK: 'mainnet' }, 'RP_STELLAR_RPC_URL'],
+    [
+      'mainnet with only fallbacks',
+      { RP_STELLAR_NETWORK: 'mainnet', RP_STELLAR_RPC_FALLBACK_URLS: 'https://b.example' },
+      'RP_STELLAR_RPC_URL',
+    ],
     ['http RPC', { RP_STELLAR_RPC_URL: 'http://rpc.example.com' }, 'RP_STELLAR_RPC_URL'],
+    [
+      'http fallback RPC',
+      { RP_STELLAR_RPC_FALLBACK_URLS: 'https://ok.example,http://rpc.example.com' },
+      'RP_STELLAR_RPC_FALLBACK_URLS',
+    ],
+    [
+      'too many fallbacks',
+      {
+        RP_STELLAR_RPC_FALLBACK_URLS: ['a', 'b', 'c', 'd', 'e']
+          .map((h) => `https://${h}.example`)
+          .join(','),
+      },
+      'RP_STELLAR_RPC_FALLBACK_URLS',
+    ],
     ['contract as merchant', { MERCHANT_ADDRESS: `C${'A'.repeat(55)}` }, 'MERCHANT_ADDRESS'],
     ['bad contract id', { SUBSCRIPTION_CONTRACT_ID: 'C123' }, 'SUBSCRIPTION_CONTRACT_ID'],
     ['float fee', { MAX_FEE_STROOPS: '1.5' }, 'MAX_FEE_STROOPS'],
@@ -96,5 +137,8 @@ describe('loadConfig', () => {
     const result = loadConfig({ ...valid, RP_STELLAR_RPC_URL: secretish });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.issues.join(' ')).not.toContain('hunter2');
+    const fallback = loadConfig({ ...valid, RP_STELLAR_RPC_FALLBACK_URLS: secretish });
+    expect(fallback.ok).toBe(false);
+    if (!fallback.ok) expect(fallback.error.issues.join(' ')).not.toContain('hunter2');
   });
 });

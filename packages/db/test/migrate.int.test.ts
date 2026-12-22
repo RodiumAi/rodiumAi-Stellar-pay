@@ -29,6 +29,7 @@ describe('migrations', () => {
       '0004_api_records_allowance.sql',
       '0005_subscription_activation_tx.sql',
       '0006_leader_leases.sql',
+      '0007_rpc_endpoint_events.sql',
     ]);
   });
 
@@ -68,6 +69,7 @@ describe('migrations', () => {
       'leader_leases',
       'outbox_events',
       'payments',
+      'rpc_endpoint_events',
       'subscription_charges',
       'subscriptions',
     ]);

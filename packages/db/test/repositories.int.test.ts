@@ -14,6 +14,7 @@ import {
   transitionPaymentStatus,
 } from '../src/payments.js';
 import { receiptsForPayment } from '../src/receipts.js';
+import { recordRpcEvent } from '../src/rpc-events.js';
 import {
   claimDueSubscriptions,
   findSubscriptionById,
@@ -384,5 +385,45 @@ describe('cursors, audit log and leader lease', () => {
       Array.from({ length: 8 }, (_, i) => tryAcquireLease(w, name, `h${String(i)}`, 30)),
     );
     expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
+  it('records RPC provider events from api and worker; the dashboard role only reads', async () => {
+    const ids = [newId(), newId()];
+    await recordRpcEvent(worker, {
+      id: ids[0] ?? '',
+      service: 'worker',
+      endpoint: 'rpc.example',
+      kind: 'down',
+      method: 'getLatestLedger',
+      reason: 'HTTP 503',
+    });
+    await recordRpcEvent(api, {
+      id: ids[1] ?? '',
+      service: 'api',
+      endpoint: '*',
+      kind: 'all_down',
+      method: 'sendTransaction',
+      reason: 'x'.repeat(5000), // trimmed to the column limit
+    });
+    const rows = await db('readonly')
+      .selectFrom('rpc_endpoint_events')
+      .select(['service', 'kind', 'reason'])
+      .where('id', 'in', ids)
+      .orderBy('service')
+      .execute();
+    expect(rows.map((r) => [r.service, r.kind, r.reason?.length])).toEqual([
+      ['api', 'all_down', 1000],
+      ['worker', 'down', 8],
+    ]);
+    await expect(
+      recordRpcEvent(db('readonly'), {
+        id: newId(),
+        service: 'worker',
+        endpoint: 'x',
+        kind: 'up',
+        method: null,
+        reason: null,
+      }),
+    ).rejects.toThrow(/permission denied/);
   });
 });

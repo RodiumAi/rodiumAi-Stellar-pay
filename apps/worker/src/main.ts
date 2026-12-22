@@ -4,15 +4,21 @@ import { hostname } from 'node:os';
 import { loadConfig } from '@rp/config/app-config';
 import { resolveSecretFiles } from '@rp/config/secret-files';
 import { cryptoRandomBytes } from '@rp/core/random';
+import { instant } from '@rp/core/time';
+import { uuidV7 } from '@rp/core/uuid-v7';
 import { createDb, createPool } from '@rp/db/connection';
+import { recordRpcEvent } from '@rp/db/rpc-events';
 import { createLogger } from '@rp/security/logger';
 import { createSanctionsScreen } from '@rp/security/sanctions';
 import { createTlsFiles } from '@rp/security/tls-files';
 import { startTracing } from '@rp/telemetry/tracing';
 import { createHorizonSource } from '@rp/stellar/horizon-source';
-import { verifyNetwork } from '@rp/stellar/network-check';
+import {
+  createFailoverRpc,
+  createRpcEventReporter,
+  type RpcEndpointStatus,
+} from '@rp/stellar/rpc-failover';
 import { createRpcSource } from '@rp/stellar/rpc-source';
-import { rpc } from '@stellar/stellar-sdk';
 import { createChargeJob } from './jobs/charge.js';
 import { createContractEventsJob } from './jobs/contract-events.js';
 import { createDispatchJob } from './jobs/dispatch.js';
@@ -37,6 +43,17 @@ function fail(lines: readonly string[]): never {
   process.exit(1);
 }
 
+/** `rpc_endpoint_up{endpoint="host"} 1|0` per provider, for scraping and dashboards. */
+function publishRpcStatus(
+  metrics: ReturnType<typeof createMetrics>,
+  status: readonly RpcEndpointStatus[],
+): void {
+  for (const s of status) {
+    metrics.set(`rpc_endpoint_up{endpoint="${s.endpoint}"}`, s.state === 'up' ? 1 : 0);
+  }
+  metrics.set('rpc_endpoints_up', status.filter((s) => s.state === 'up').length);
+}
+
 async function main(): Promise<void> {
   const env = resolveSecretFiles(process.env);
   if (!env.ok) fail(env.error);
@@ -49,19 +66,44 @@ async function main(): Promise<void> {
   const tracing = startTracing({ service: 'rp-worker', env: env.value });
   const metrics = createMetrics();
 
-  const server = new rpc.Server(network.rpcUrl, {
-    allowHttp: network.rpcUrl.startsWith('http://'),
-  });
-  const passphrase = await verifyNetwork(server, network.passphrase);
-  if (!passphrase.ok)
-    fail([`RP_STELLAR_RPC_URL serves "${passphrase.error.reported}", not the configured network`]);
-
   const pool = createPool({
     connectionString: cfg.value.databaseUrl,
     max: 5,
     applicationName: 'rp-worker',
   });
   const db = createDb(pool);
+
+  // Every configured RPC provider, tried in order; a dead one no longer stops the worker.
+  const server = createFailoverRpc({
+    urls: network.rpcUrls,
+    expectedPassphrase: network.passphrase,
+    onEvent: createRpcEventReporter({
+      logger,
+      record: (e) =>
+        recordRpcEvent(db, {
+          ...e,
+          id: uuidV7(instant(Date.now()), cryptoRandomBytes),
+          service: 'worker',
+        }),
+      onChange: () => {
+        publishRpcStatus(metrics, server.status());
+      },
+    }),
+  });
+  const rpcStatus = await server.verifyAll();
+  publishRpcStatus(metrics, rpcStatus);
+  const wrongNetwork = rpcStatus.filter((s) => s.state === 'wrong_network');
+  if (wrongNetwork.length > 0)
+    fail(
+      wrongNetwork.map(
+        (s) =>
+          `RP_STELLAR_RPC_URL/RP_STELLAR_RPC_FALLBACK_URLS: ${s.endpoint} ${s.lastError ?? 'serves another network'}`,
+      ),
+    );
+  // No provider answering is an outage, not a configuration error: log it (alert
+  // rpc_unavailable, from the reporter) and keep running. Horizon ingestion does not need
+  // RPC, and RPC-backed jobs retry each pass until a provider is back.
+
   const rules = {
     merchant: network.merchant,
     usdc: { code: network.usdc.code, issuer: network.usdc.issuer },
@@ -214,7 +256,22 @@ async function main(): Promise<void> {
   process.once('SIGINT', () => {
     shutdown('SIGINT');
   });
-  logger.info({ source: source.name, network: network.name }, 'worker started');
+  logger.info(
+    {
+      source: source.name,
+      network: network.name,
+      rpc: server.status().map((s) => `${s.endpoint}:${s.state}`),
+    },
+    'worker started',
+  );
 }
 
-void main();
+// Startup errors print a message only, never the error object: SDK errors carry the request
+// config, whose URL can hold a provider API key (seen in production logs, 2026-12-22).
+main().catch((error: unknown) => {
+  const message = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error';
+  process.stderr.write(
+    `worker failed to start: ${message.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>')}\n`,
+  );
+  process.exit(1);
+});

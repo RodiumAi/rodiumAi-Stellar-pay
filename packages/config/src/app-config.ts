@@ -42,12 +42,28 @@ const usdcAmount = z.string().transform((v, ctx) => {
 
 const httpsUrl = z.url({ protocol: /^https$/ });
 
+/** At most this many fallback RPC providers: each one tried adds latency when all are down. */
+export const MAX_RPC_FALLBACKS = 4;
+
+/** Comma-separated https URLs, tried in order when the primary RPC provider fails. */
+export const rpcUrlList = z
+  .string()
+  .default('')
+  .transform((v) =>
+    v
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  )
+  .pipe(z.array(httpsUrl).max(MAX_RPC_FALLBACKS, `at most ${String(MAX_RPC_FALLBACKS)} URLs`));
+
 const EnvSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'staging', 'production']),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
     RP_STELLAR_NETWORK: z.enum(['testnet', 'mainnet']),
     RP_STELLAR_RPC_URL: httpsUrl.optional(),
+    RP_STELLAR_RPC_FALLBACK_URLS: rpcUrlList,
     RP_STELLAR_HORIZON_URL: httpsUrl.optional(),
     MERCHANT_ADDRESS: strkey('G'),
     // Optional: a one-time-payments-only deployment has no subscription contract.
@@ -104,6 +120,17 @@ export function withoutEmpty(
   );
 }
 
+/** The primary first, then each fallback once (a repeated URL would only retry the same host). */
+export function rpcEndpoints(primary: string, fallbacks: readonly string[]): readonly string[] {
+  const key = (u: string): string => u.replace(/\/+$/, '');
+  const seen = new Set<string>();
+  return [primary, ...fallbacks].filter((u) => {
+    if (seen.has(key(u))) return false;
+    seen.add(key(u));
+    return true;
+  });
+}
+
 /** Parses configuration once at boot. Callers exit the process on error (fail fast). */
 export function loadConfig(
   env: Readonly<Record<string, string | undefined>>,
@@ -128,6 +155,7 @@ export function loadConfig(
       name: constants.name,
       passphrase: constants.passphrase,
       rpcUrl,
+      rpcUrls: rpcEndpoints(rpcUrl, e.RP_STELLAR_RPC_FALLBACK_URLS),
       horizonUrl: e.RP_STELLAR_HORIZON_URL ?? constants.defaultHorizonUrl,
       usdc: constants.usdc,
       merchant: e.MERCHANT_ADDRESS as NetworkConfig['merchant'],

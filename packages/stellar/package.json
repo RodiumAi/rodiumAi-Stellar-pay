@@ -34,6 +34,11 @@
       "types": "./dist/rpc-source.d.ts",
       "default": "./dist/rpc-source.js"
     },
+    "./rpc-failover": {
+      "@rp/source": "./src/rpc-failover.ts",
+      "types": "./dist/rpc-failover.d.ts",
+      "default": "./dist/rpc-failover.js"
+    },
     "./sep7": {
       "@rp/source": "./src/sep7.ts",
       "types": "./dist/sep7.d.ts",

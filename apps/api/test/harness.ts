@@ -34,6 +34,7 @@ export const appConfig: AppConfig = {
     name: 'testnet',
     passphrase: TESTNET.passphrase,
     rpcUrl: 'https://rpc.example',
+    rpcUrls: ['https://rpc.example'],
     horizonUrl: 'https://horizon.example',
     usdc: TESTNET.usdc,
     merchant: `G${'M'.repeat(55)}` as StellarAddress,

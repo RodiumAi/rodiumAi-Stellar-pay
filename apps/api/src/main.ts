@@ -2,16 +2,19 @@ import { KMS } from '@aws-sdk/client-kms';
 import { loadConfig } from '@rp/config/app-config';
 import { resolveSecretFiles } from '@rp/config/secret-files';
 import { cryptoRandomBytes } from '@rp/core/random';
+import { instant } from '@rp/core/time';
+import { uuidV7 } from '@rp/core/uuid-v7';
 import { createDb, createPool } from '@rp/db/connection';
+import { recordRpcEvent } from '@rp/db/rpc-events';
 import { createAwsKms } from '@rp/security/aws-kms';
 import { loadKeyring } from '@rp/security/envelope';
 import { createLocalDevKms, type Kms } from '@rp/security/kms';
 import { createLogger } from '@rp/security/logger';
 import { createSanctionsScreen } from '@rp/security/sanctions';
+import { createFailoverRpc, createRpcEventReporter } from '@rp/stellar/rpc-failover';
 import { startTracing } from '@rp/telemetry/tracing';
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
-import { rpc } from '@stellar/stellar-sdk';
 import { sql } from 'kysely';
 import { fileURLToPath } from 'node:url';
 import { loadApiConfig } from './api-config.js';
@@ -105,9 +108,24 @@ async function main(): Promise<void> {
   const assetsDir =
     process.env['CHECKOUT_ASSETS_DIR'] ??
     fileURLToPath(new URL('../../checkout/dist', import.meta.url));
-  const soroban = new rpc.Server(app.value.network.rpcUrl, {
-    allowHttp: app.value.network.rpcUrl.startsWith('http://'),
+  const soroban = createFailoverRpc({
+    urls: app.value.network.rpcUrls,
+    expectedPassphrase: app.value.network.passphrase,
+    // Subscription checkout waits on these calls: fail over sooner than the worker does.
+    timeoutMs: 6000,
+    onEvent: createRpcEventReporter({
+      logger,
+      record: (e) =>
+        recordRpcEvent(db, {
+          ...e,
+          id: uuidV7(instant(Date.now()), cryptoRandomBytes),
+          service: 'api',
+        }),
+    }),
   });
+  // Checked in the background: the API serves one-time payments without RPC, so a provider
+  // outage must not keep it from starting (the worker refuses a wrong-network URL at boot).
+  void soroban.verifyAll();
   const checkout = { assets: loadCheckoutAssets(assetsDir), horizonFetch: fetch, soroban };
   // Documentation site served at / (built by `pnpm --filter @rp/docs build`). Optional: the
   // API runs without it, it just answers 404 at /.
@@ -170,4 +188,12 @@ async function main(): Promise<void> {
   await server.listen({ host: '0.0.0.0', port: api.value.port });
 }
 
-void main();
+// Startup errors print a message only, never the error object: SDK errors carry the request
+// config, whose URL can hold a provider API key.
+main().catch((error: unknown) => {
+  const message = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error';
+  process.stderr.write(
+    `api failed to start: ${message.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>')}\n`,
+  );
+  process.exit(1);
+});
