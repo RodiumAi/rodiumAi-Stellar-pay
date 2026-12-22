@@ -45,6 +45,8 @@ beforeAll(async () => {
       'ec',
       '-pkeyopt',
       'ec_paramgen_curve:P-256',
+      '-pkeyopt',
+      'ec_param_enc:named_curve',
       '-nodes',
       '-subj',
       '/CN=rp-api',
@@ -60,6 +62,7 @@ beforeAll(async () => {
     [
       'x509',
       '-req',
+      '-sha256',
       '-in',
       join(dir, 'api.csr'),
       '-CA',
