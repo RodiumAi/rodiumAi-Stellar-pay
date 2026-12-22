@@ -37,7 +37,9 @@
   --warn: #b45309;
   --warn-bg: #fff8eb;
   --ok: #16a34a;
+  --ok-bg: #effaf3;
   --bad: #c2410c;
+  --bad-bg: #fff1ea;
   --radius: 8px;
   --logo: url('../../docs/src/brand/rodiumai-logo-horizontal-light.svg');
   --font:
@@ -62,7 +64,9 @@
     --warn: #fbbf24;
     --warn-bg: #221a0b;
     --ok: #4ade80;
+    --ok-bg: #0d1f14;
     --bad: #fb923c;
+    --bad-bg: #24140b;
     --logo: url('../../docs/src/brand/rodiumai-logo-horizontal-dark.svg');
     color-scheme: dark;
   }
@@ -82,13 +86,18 @@
   --warn: #fbbf24;
   --warn-bg: #221a0b;
   --ok: #4ade80;
+  --ok-bg: #0d1f14;
   --bad: #fb923c;
+  --bad-bg: #24140b;
   --logo: url('../../docs/src/brand/rodiumai-logo-horizontal-dark.svg');
   color-scheme: dark;
 }
 
 * {
   box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
 }
 body {
   margin: 0;
@@ -242,6 +251,16 @@ h1 {
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.status-dot[data-status='pending'],
+.status-dot[data-status='underpaid'],
+.status-dot[data-status='incomplete'] {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 8%, transparent);
+  }
 }
 .status-dot[data-status='confirmed'],
 .status-dot[data-status='active'] {
@@ -415,6 +434,240 @@ dd code {
   font-weight: 600;
 }
 
+/* ways to pay (QR, wallet buttons) */
+.pay-options {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.watching {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.watch-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: blink 1.6s ease-in-out infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* confirmation sequence: connect → approve → send → confirm */
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.progress-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.steps li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 18px;
+}
+.steps li:last-child {
+  padding-bottom: 0;
+}
+/* the line joining one step to the next */
+.steps li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 13px;
+  top: 30px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--border-strong);
+}
+.steps li[data-state='done']:not(:last-child)::before {
+  background: var(--ok);
+}
+.mark {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  background: var(--card);
+}
+.steps li[data-state='active'] .mark {
+  border-color: color-mix(in srgb, var(--accent) 25%, transparent);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+.steps li[data-state='done'] .mark {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+/* check mark */
+.steps li[data-state='done'] .mark::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 4px;
+  width: 6px;
+  height: 11px;
+  border: solid var(--card);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.steps li[data-state='error'] .mark {
+  border-color: var(--bad);
+  background: var(--bad);
+}
+.steps li[data-state='error'] .mark::after {
+  content: '!';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 700 14px/1 var(--font);
+  color: var(--card);
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.step-text {
+  display: flex;
+  flex-direction: column;
+  padding-top: 3px;
+  min-width: 0;
+}
+.step-text strong {
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--muted-fg);
+}
+.steps li[data-state='active'] strong,
+.steps li[data-state='done'] strong,
+.steps li[data-state='error'] strong {
+  color: var(--fg);
+}
+.step-sub {
+  font-size: 13px;
+  color: var(--muted-fg);
+}
+.steps li[data-state='todo'] .step-sub,
+.steps li[data-state='done'] .step-sub {
+  display: none;
+}
+.progress-msg {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent);
+  border-radius: var(--radius);
+  background: var(--bad-bg);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.progress-msg:empty {
+  display: none;
+}
+.tx-link {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--accent-text);
+  text-decoration: none;
+}
+.tx-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* outcome */
+.result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin: auto 0;
+  padding: 16px 0;
+  text-align: center;
+}
+.result h2 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.result h2:focus {
+  outline: none;
+}
+.result-text {
+  margin: 0;
+  color: var(--soft-fg);
+  max-width: 320px;
+}
+.result .btn {
+  width: 100%;
+  margin-top: 6px;
+}
+.result-icon {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--ok) 14%, transparent);
+  animation: pop 0.35s ease-out;
+}
+.result-icon[data-tone='ok']::after {
+  content: '';
+  position: absolute;
+  left: 24px;
+  top: 14px;
+  width: 14px;
+  height: 27px;
+  border: solid var(--card);
+  border-width: 0 4px 4px 0;
+  transform: rotate(45deg);
+}
+.result-icon[data-tone='warn'] {
+  background: var(--warn);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--warn) 14%, transparent);
+}
+.result-icon[data-tone='bad'] {
+  background: var(--bad);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--bad) 14%, transparent);
+}
+.result-icon[data-tone='warn']::after,
+.result-icon[data-tone='bad']::after {
+  content: '!';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 700 30px/1 var(--font);
+  color: var(--card);
+}
+@keyframes pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+
 /* footer */
 .foot {
   display: flex;
@@ -474,5 +727,6 @@ dd code {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+    animation: none !important;
   }
 }

@@ -30,6 +30,7 @@ import {
   fact,
   jsonForScript,
   pageHead,
+  progressPanel,
   type PageAssets,
 } from './page.js';
 
@@ -81,6 +82,7 @@ ${fact('Contract', m.contractId, 'contract')}
 </dl>
 </div>
 <div class="pane pay">
+<div class="pay-options" id="pay-options">
 <ol class="how">
 <li><strong>One signature</strong><span>pays the first period and approves the future charges.</span></li>
 <li><strong>Capped by the contract</strong><span>it can never charge early, twice, or more than ${escapeHtml(price)} USDC.</span></li>
@@ -89,7 +91,8 @@ ${fact('Contract', m.contractId, 'contract')}
 <div class="actions">
 <button type="button" class="btn primary" id="pay-freighter">Subscribe with Varial</button>
 </div>
-<p id="wallet-message" class="hint center" role="status" aria-live="polite"></p>
+</div>
+${progressPanel('subscription')}
 <p class="visually-hidden" id="received"></p>
 </div>
 </section>
