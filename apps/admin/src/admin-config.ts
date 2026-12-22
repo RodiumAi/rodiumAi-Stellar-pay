@@ -1,4 +1,4 @@
-import { withoutEmpty } from '@rp/config/app-config';
+import { MAX_RPC_FALLBACKS, rpcEndpoints, withoutEmpty } from '@rp/config/app-config';
 import { networkConstants, type NetworkName } from '@rp/config/network';
 import { err, ok, type Result } from '@rp/core/result';
 import { z } from 'zod';
@@ -29,6 +29,11 @@ export interface AdminConfig {
   readonly databaseUrl: string;
   readonly network: NetworkName;
   readonly horizonUrl: string;
+  /**
+   * Stellar RPC providers to probe on the Network page (primary first). Empty when not
+   * configured: the page then shows only the failure history the services record.
+   */
+  readonly rpcUrls: readonly string[];
   readonly usdcIssuer: string;
   readonly merchant: string;
   /** The API's public readiness URL, shown on the overview. */
@@ -44,6 +49,19 @@ const emailList = z
       .filter(Boolean),
   )
   .pipe(z.array(z.email()).min(1));
+
+/** http allowed (like Horizon) so a local quickstart can be probed; the services require https. */
+const url = z.url({ protocol: /^https?$/ });
+
+const urlList = z
+  .string()
+  .transform((v) =>
+    v
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  )
+  .pipe(z.array(url).max(MAX_RPC_FALLBACKS));
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -64,7 +82,10 @@ const EnvSchema = z.object({
     .optional(),
   DATABASE_URL_READONLY: z.string().startsWith('postgres'),
   RP_STELLAR_NETWORK: z.enum(['testnet', 'mainnet']),
-  RP_STELLAR_HORIZON_URL: z.url({ protocol: /^https?$/ }).optional(),
+  RP_STELLAR_HORIZON_URL: url.optional(),
+  // The same variables as the API and worker, so one secret can feed all three.
+  RP_STELLAR_RPC_URL: url.optional(),
+  RP_STELLAR_RPC_FALLBACK_URLS: urlList.optional(),
   MERCHANT_ADDRESS: z.string().regex(/^G[A-Z2-7]{55}$/),
   ADMIN_API_READY_URL: z.url({ protocol: /^https?$/ }).optional(),
 });
@@ -90,6 +111,9 @@ export function loadAdminConfig(
     auth = { mode: 'dev', devEmail: e.ADMIN_DEV_EMAIL.toLowerCase() };
   }
   const net = networkConstants(e.RP_STELLAR_NETWORK);
+  const primaryRpc = e.RP_STELLAR_RPC_URL ?? net.defaultRpcUrl;
+  if (primaryRpc === null && (e.RP_STELLAR_RPC_FALLBACK_URLS ?? []).length > 0)
+    return err(['RP_STELLAR_RPC_URL: required when RP_STELLAR_RPC_FALLBACK_URLS is set']);
   return ok({
     port: e.PORT,
     logLevel: e.LOG_LEVEL,
@@ -99,6 +123,8 @@ export function loadAdminConfig(
     databaseUrl: e.DATABASE_URL_READONLY,
     network: e.RP_STELLAR_NETWORK,
     horizonUrl: (e.RP_STELLAR_HORIZON_URL ?? net.defaultHorizonUrl).replace(/\/$/, ''),
+    rpcUrls:
+      primaryRpc === null ? [] : rpcEndpoints(primaryRpc, e.RP_STELLAR_RPC_FALLBACK_URLS ?? []),
     usdcIssuer: net.usdc.issuer,
     merchant: e.MERCHANT_ADDRESS,
     apiReadyUrl: e.ADMIN_API_READY_URL ?? null,

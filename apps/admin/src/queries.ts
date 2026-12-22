@@ -1,6 +1,6 @@
 import type { PaymentStatus } from '@rp/core/payment';
 import type { Db } from '@rp/db/connection';
-import type { OutboxStatus, ReceiptMatch } from '@rp/db/schema';
+import type { OutboxStatus, ReceiptMatch, RpcEventKind } from '@rp/db/schema';
 import { sql } from 'kysely';
 
 /** Everything the dashboard reads. Read-only by construction: it runs as `rp_readonly`. */
@@ -10,6 +10,19 @@ export interface AdminQueries {
   payment(id: string): Promise<PaymentDetail | null>;
   receipts(match: ReceiptMatch, before: Cursor | null): Promise<readonly ReceiptRow[]>;
   webhooks(status: OutboxStatus, before: Cursor | null): Promise<readonly WebhookRow[]>;
+  /** Latest RPC provider state changes; null when migration 0007 is not applied yet. */
+  rpcEvents(before: Cursor | null): Promise<readonly RpcEventRow[] | null>;
+}
+
+export interface RpcEventRow {
+  readonly id: string;
+  readonly service: 'api' | 'worker';
+  /** Provider host, or `*` for "every provider failed". */
+  readonly endpoint: string;
+  readonly kind: RpcEventKind;
+  readonly method: string | null;
+  readonly reason: string | null;
+  readonly occurredAt: Date;
 }
 
 export const PAGE_SIZE = 50;
@@ -343,6 +356,29 @@ export function createAdminQueries(db: Db): AdminQueries {
       if (before !== null) q = q.where('id', '<', before);
       const rows = await q.orderBy('id', 'desc').limit(PAGE_SIZE).execute();
       return rows.map(toWebhook);
+    },
+
+    async rpcEvents(before) {
+      let q = db
+        .selectFrom('rpc_endpoint_events')
+        .select(['id', 'service', 'endpoint', 'kind', 'method', 'reason', 'occurred_at']);
+      if (before !== null) q = q.where('id', '<', before);
+      try {
+        const rows = await q.orderBy('id', 'desc').limit(PAGE_SIZE).execute();
+        return rows.map((r) => ({
+          id: r.id,
+          service: r.service,
+          endpoint: r.endpoint,
+          kind: r.kind,
+          method: r.method,
+          reason: r.reason,
+          occurredAt: r.occurred_at,
+        }));
+      } catch (error) {
+        // 42P01 undefined_table: the dashboard was deployed before migration 0007 ran.
+        if ((error as { code?: unknown }).code === '42P01') return null;
+        throw error;
+      }
     },
   };
 }

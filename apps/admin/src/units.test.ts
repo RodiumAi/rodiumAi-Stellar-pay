@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadAdminConfig } from './admin-config.js';
 import { html, raw } from './html.js';
+import { createStatusProbes, endpointLabels } from './status.js';
 import { fiat, usdc, when } from './views.js';
 
 const ALB =
@@ -52,6 +53,146 @@ describe('loadAdminConfig', () => {
       ADMIN_ALB_ARN: undefined,
     });
     expect(result.ok && result.value.auth).toEqual({ mode: 'dev', devEmail: 'dev@example.com' });
+  });
+
+  it('probes no RPC on mainnet until one is configured, then primary first', () => {
+    const plain = loadAdminConfig(valid);
+    expect(plain.ok && plain.value.rpcUrls).toEqual([]);
+    const result = loadAdminConfig({
+      ...valid,
+      RP_STELLAR_RPC_URL: 'https://a.example',
+      RP_STELLAR_RPC_FALLBACK_URLS: 'https://b.example, https://a.example',
+    });
+    expect(result.ok && result.value.rpcUrls).toEqual(['https://a.example', 'https://b.example']);
+  });
+
+  it('defaults to the public RPC on testnet', () => {
+    const result = loadAdminConfig({ ...valid, RP_STELLAR_NETWORK: 'testnet' });
+    expect(result.ok && result.value.rpcUrls).toEqual(['https://soroban-testnet.stellar.org']);
+  });
+
+  it('refuses fallbacks without a primary', () => {
+    const result = loadAdminConfig({ ...valid, RP_STELLAR_RPC_FALLBACK_URLS: 'https://b.example' });
+    expect(!result.ok && result.error[0]).toMatch(/^RP_STELLAR_RPC_URL/);
+  });
+});
+
+describe('createStatusProbes', () => {
+  const MAINNET = 'Public Global Stellar Network ; September 2015';
+  type Answer = { status?: number; body?: unknown } | Error;
+  const fakeFetch =
+    (answers: Record<string, Answer | ((method: string) => Answer)>): typeof fetch =>
+    (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const host = new URL(url).host;
+      const entry = new Map(Object.entries(answers)).get(host);
+      const method =
+        typeof init?.body === 'string'
+          ? ((JSON.parse(init.body) as { method?: string }).method ?? '')
+          : '';
+      const a = typeof entry === 'function' ? entry(method) : entry;
+      if (a === undefined) return Promise.reject(new TypeError('fetch failed'));
+      if (a instanceof Error) return Promise.reject(a);
+      return Promise.resolve(
+        new Response(JSON.stringify(a.body ?? {}), { status: a.status ?? 200 }),
+      );
+    };
+  const rpcOk = (passphrase: string, sequence: number) => (method: string) => ({
+    body: {
+      jsonrpc: '2.0',
+      id: 1,
+      result: method === 'getNetwork' ? { passphrase, protocolVersion: 30 } : { sequence, id: 'x' },
+    },
+  });
+
+  it('reports each provider by host, with the reason it fails', async () => {
+    const tls = Object.assign(new TypeError('fetch failed'), {
+      cause: { code: 'ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR' },
+    });
+    const probes = createStatusProbes({
+      horizonUrl: 'https://horizon.example',
+      merchant: 'G',
+      usdcIssuer: 'G',
+      apiReadyUrl: null,
+      passphrase: MAINNET,
+      rpcUrls: [
+        'https://dead.example/api-key-in-path/',
+        'https://ok.example',
+        'https://testnet.example',
+        'https://limited.example',
+        'https://slow.example',
+      ],
+      fetch: fakeFetch({
+        'dead.example': tls,
+        'ok.example': rpcOk(MAINNET, 100),
+        'testnet.example': rpcOk('Test SDF Network ; September 2015', 100),
+        'limited.example': { status: 429 },
+        'slow.example': new DOMException('timed out', 'TimeoutError'),
+        'horizon.example': { body: { history_latest_ledger: 99 } },
+      }),
+    });
+    const rpc = await probes.rpc();
+    expect(rpc.map((p) => [p.endpoint, p.role, p.ok, p.error])).toEqual([
+      ['dead.example', 'primary', false, 'unreachable (ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR)'],
+      ['ok.example', 'fallback', true, null],
+      ['testnet.example', 'fallback', false, 'serves another network; never used'],
+      ['limited.example', 'fallback', false, 'HTTP 429'],
+      ['slow.example', 'fallback', false, 'timed out after 4 s'],
+    ]);
+    expect(rpc[1]).toMatchObject({ protocolVersion: 30, latestLedger: 100, networkMatches: true });
+    expect(JSON.stringify(rpc)).not.toContain('api-key-in-path');
+    expect(await probes.horizon()).toMatchObject({
+      endpoint: 'horizon.example',
+      ok: true,
+      latestLedger: 99,
+    });
+  });
+
+  it('reports JSON-RPC errors and a Horizon outage', async () => {
+    const probes = createStatusProbes({
+      horizonUrl: 'https://horizon.example',
+      merchant: 'G',
+      usdcIssuer: 'G',
+      apiReadyUrl: null,
+      rpcUrls: ['https://err.example'],
+      fetch: fakeFetch({
+        'err.example': { body: { error: { code: -32603, message: 'internal' } } },
+        'horizon.example': { status: 503 },
+      }),
+    });
+    expect((await probes.rpc())[0]?.error).toBe('RPC error -32603: internal');
+    expect(await probes.horizon()).toMatchObject({ ok: false, error: 'HTTP 503' });
+  });
+
+  it('caches probes for 30 seconds', async () => {
+    let calls = 0;
+    let t = 0;
+    const probes = createStatusProbes({
+      horizonUrl: 'https://horizon.example',
+      merchant: 'G',
+      usdcIssuer: 'G',
+      apiReadyUrl: null,
+      rpcUrls: ['https://ok.example'],
+      now: () => t,
+      fetch: (input, init) => {
+        calls += 1;
+        return fakeFetch({ 'ok.example': rpcOk(MAINNET, 1) })(input, init);
+      },
+    });
+    await probes.rpc();
+    await probes.rpc();
+    expect(calls).toBe(2); // getNetwork + getLatestLedger, once
+    t += 30_001;
+    await probes.rpc();
+    expect(calls).toBe(4);
+  });
+});
+
+describe('endpointLabels', () => {
+  it('keeps hosts only and tells repeated hosts apart', () => {
+    expect(
+      endpointLabels(['https://k@a.example:8443/key', 'https://a.example:8443/other', 'nope']),
+    ).toEqual(['a.example:8443', 'a.example:8443#2', 'invalid-url']);
   });
 });
 

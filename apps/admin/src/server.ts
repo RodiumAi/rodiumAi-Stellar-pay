@@ -13,6 +13,7 @@ import type { StatusProbes } from './status.js';
 import { ADMIN_CSS } from './styles.js';
 import {
   errorPage,
+  networkPage,
   overviewPage,
   paymentPage,
   paymentsPage,
@@ -155,15 +156,30 @@ export function buildServer(deps: AdminDeps): FastifyInstance {
       req: { adminEmail: string | null },
       reply: FastifyReply,
     ): Promise<FastifyReply> => {
-      const [o, treasury, api] = await Promise.all([
+      const [o, treasury, api, rpc] = await Promise.all([
         deps.queries.overview(),
         deps.probes.treasury(),
         deps.probes.apiReady(),
+        deps.probes.rpc(),
       ]);
-      return sendHtml(reply, 200, overviewPage(ctxFor(email(req)), o, treasury, api, deps.now()));
+      return sendHtml(
+        reply,
+        200,
+        overviewPage(ctxFor(email(req)), o, treasury, api, rpc, deps.now()),
+      );
     };
     scope.get(base, overview);
     scope.get(`${base}/`, overview);
+
+    scope.get(`${base}/network`, async (req, reply) => {
+      const before = queryParam(req.query, 'before');
+      const [rpc, horizon, events] = await Promise.all([
+        deps.probes.rpc(),
+        deps.probes.horizon(),
+        deps.queries.rpcEvents(before !== null && isUuid(before) ? before.toLowerCase() : null),
+      ]);
+      return sendHtml(reply, 200, networkPage(ctxFor(email(req)), rpc, horizon, events, PAGE_SIZE));
+    });
 
     scope.get(`${base}/payments`, async (req, reply) => {
       const statusParam = queryParam(req.query, 'status');

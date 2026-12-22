@@ -9,9 +9,10 @@ import {
   type PaymentFilter,
   type PaymentRow,
   type ReceiptRow,
+  type RpcEventRow,
   type WebhookRow,
 } from './queries.js';
-import type { ApiReady, TreasuryBalances } from './status.js';
+import type { ApiReady, HorizonProbe, RpcProbe, TreasuryBalances } from './status.js';
 
 /** What every page needs to draw the frame. */
 export interface PageContext {
@@ -23,7 +24,7 @@ export interface PageContext {
   readonly logoutHref: string | null;
 }
 
-type Section = 'overview' | 'payments' | 'receipts' | 'webhooks';
+type Section = 'overview' | 'payments' | 'receipts' | 'webhooks' | 'network';
 
 /** `1000000n` → `0.10`: trailing zeros dropped, at least two decimals kept. */
 export function usdc(amount: bigint): string {
@@ -83,6 +84,7 @@ function layout(ctx: PageContext, section: Section, title: string, body: Html): 
             ${nav('overview', 'Overview', b)} ${nav('payments', 'Payments', `${b}/payments`)}
             ${nav('receipts', 'Receipts', `${b}/receipts`)}
             ${nav('webhooks', 'Webhooks', `${b}/webhooks`)}
+            ${nav('network', 'Network', `${b}/network`)}
           </nav>
           <span class="who"
             >${ctx.email}${ctx.logoutHref === null ? '' : html` · <a href="${ctx.logoutHref}">Sign out</a>`}</span
@@ -140,11 +142,24 @@ function stat(label: string, value: string, tone: 'ok' | 'warn' | 'bad' | null =
   </div>`;
 }
 
+/** `2 of 3 up`, and whether calls are running on a fallback. */
+function rpcSummary(rpc: readonly RpcProbe[]): {
+  text: string;
+  tone: 'ok' | 'warn' | 'bad' | null;
+} {
+  if (rpc.length === 0) return { text: 'not probed', tone: null };
+  const up = rpc.filter((p) => p.ok).length;
+  const primaryDown = rpc[0]?.ok === false;
+  const text = `${String(up)} of ${String(rpc.length)} up${primaryDown && up > 0 ? ' (on fallback)' : ''}`;
+  return { text, tone: up === 0 ? 'bad' : up < rpc.length ? 'warn' : 'ok' };
+}
+
 export function overviewPage(
   ctx: PageContext,
   o: Overview,
   treasury: TreasuryBalances | null,
   api: ApiReady | null,
+  rpc: readonly RpcProbe[],
   now: Date,
 ): string {
   const workerAlive = o.workerLeaseExpiresAt !== null && o.workerLeaseExpiresAt > now;
@@ -156,12 +171,22 @@ export function overviewPage(
           .filter(([, v]) => !v)
           .map(([k]) => k)
           .join(', ');
+  const rpcStat = rpcSummary(rpc);
   const body = html` <section class="grid">
       ${stat('API', failing === '' ? apiText : `${apiText} (${failing})`, api === null ? 'warn' : api.ready ? 'ok' : 'bad')}
       ${stat('Worker', workerAlive ? 'running' : 'NOT running', workerAlive ? 'ok' : 'bad')}
+      ${stat('Stellar RPC', rpcStat.text, rpcStat.tone)}
       ${stat('Treasury USDC', treasury === null ? 'Horizon unreachable' : (treasury.usdc ?? 'no trustline'), treasury?.usdc == null ? 'bad' : null)}
       ${stat('Treasury XLM', treasury === null ? '—' : treasury.xlm)}
     </section>
+    ${
+      rpcStat.tone === 'bad' || !workerAlive
+        ? html`<p class="banner bad">
+            Something is down. <a href="${ctx.basePath}/network">Open Network</a> to see which
+            provider failed and why.
+          </p>`
+        : ''
+    }
     <section class="grid">
       ${stat('Paid, 24 h', `${String(o.day.confirmed)} of ${String(o.day.created)} · ${usdc(o.day.confirmedVolume)} USDC`)}
       ${stat('Paid, 7 days', `${String(o.week.confirmed)} of ${String(o.week.created)} · ${usdc(o.week.confirmedVolume)} USDC`)}
@@ -415,6 +440,185 @@ export function webhooksPage(
   const body = html`<nav class="tabs">${tabs}</nav>
     ${webhookTable(ctx, rows, true)} ${nextLink(`${base}?status=${status}`, rows, pageSize)}`;
   return layout(ctx, 'webhooks', 'Webhooks', body);
+}
+
+/** More than this many ledgers (about a minute) behind the best answer is worth a look. */
+const LAG_WARN_LEDGERS = 12;
+
+const EVENT_LABEL: Readonly<Record<RpcEventRow['kind'], readonly [string, string]>> = {
+  down: ['failed', 's-down'],
+  up: ['recovered', 's-up'],
+  wrong_network: ['wrong network', 's-down'],
+  all_down: ['all providers down', 's-down'],
+};
+
+function statusBadge(ok: boolean, text: string): Html {
+  return html`<span class="badge ${ok ? 's-up' : 's-down'}">${text}</span>`;
+}
+
+function ms(value: number | null): string {
+  return value === null ? '—' : `${String(value)} ms`;
+}
+
+export function networkPage(
+  ctx: PageContext,
+  rpc: readonly RpcProbe[],
+  horizon: HorizonProbe,
+  events: readonly RpcEventRow[] | null,
+  pageSize: number,
+): string {
+  const best = Math.max(0, horizon.latestLedger ?? 0, ...rpc.map((p) => p.latestLedger ?? 0));
+  const behind = (ledger: number | null): Html => {
+    if (ledger === null || best === 0) return html`—`;
+    const lag = best - ledger;
+    return lag > LAG_WARN_LEDGERS
+      ? html`<span class="badge s-down">${String(lag)} behind</span>`
+      : html`${String(lag)}`;
+  };
+  const summary = rpcSummary(rpc);
+  const banner =
+    rpc.length === 0
+      ? html`<p class="banner">
+          No RPC provider is configured for this dashboard (set RP_STELLAR_RPC_URL and
+          RP_STELLAR_RPC_FALLBACK_URLS on the admin service), so only the history below is shown.
+        </p>`
+      : summary.tone === 'bad'
+        ? html`<p class="banner bad">
+            No Stellar RPC provider is answering. One-time payments still settle (ingestion reads
+            Horizon), but subscription checkout and charges stop. Follow the RPC provider outage
+            runbook.
+          </p>`
+        : summary.tone === 'warn'
+          ? html`<p class="banner warn">
+              ${
+                rpc[0]?.ok === false
+                  ? 'The primary provider is failing; calls are running on a fallback.'
+                  : 'A fallback provider is failing; the primary is fine.'
+              }
+              Nothing to do right away, but fix or replace the failing provider before the next one
+              fails.
+            </p>`
+          : '';
+
+  const rpcTable = html`<div class="scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Provider</th>
+          <th>Role</th>
+          <th>Status</th>
+          <th class="num">Protocol</th>
+          <th class="num">Latest ledger</th>
+          <th class="num">Behind</th>
+          <th class="num">Response</th>
+          <th>Why it is failing</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rpc.map(
+          (p, i) =>
+            html`<tr>
+              <td class="mono">${p.endpoint}</td>
+              <td>${p.role === 'primary' ? 'primary' : `fallback ${String(i)}`}</td>
+              <td>
+                ${statusBadge(p.ok, p.ok ? 'up' : p.networkMatches === false ? 'wrong network' : 'down')}
+              </td>
+              <td class="num">${p.protocolVersion === null ? '—' : String(p.protocolVersion)}</td>
+              <td class="num">${p.latestLedger === null ? '—' : String(p.latestLedger)}</td>
+              <td class="num">${behind(p.latestLedger)}</td>
+              <td class="num">${ms(p.latencyMs)}</td>
+              <td class="err">${p.error ?? ''}</td>
+            </tr>`,
+        )}
+      </tbody>
+    </table>
+  </div>`;
+
+  const horizonTable = html`<div class="scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Horizon</th>
+          <th>Status</th>
+          <th class="num">Latest ledger</th>
+          <th class="num">Behind</th>
+          <th class="num">Response</th>
+          <th>Why it is failing</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="mono">${horizon.endpoint}</td>
+          <td>${statusBadge(horizon.ok, horizon.ok ? 'up' : 'down')}</td>
+          <td class="num">${horizon.latestLedger === null ? '—' : String(horizon.latestLedger)}</td>
+          <td class="num">${behind(horizon.latestLedger)}</td>
+          <td class="num">${ms(horizon.latencyMs)}</td>
+          <td class="err">${horizon.error ?? ''}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>`;
+
+  const history =
+    events === null
+      ? html`<p class="empty">
+          History is not available yet: database migration 0007 (rpc_endpoint_events) has not been
+          applied.
+        </p>`
+      : events.length === 0
+        ? html`<p class="empty">No provider failures recorded.</p>`
+        : html`<div class="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>When</th>
+                    <th>Seen by</th>
+                    <th>Provider</th>
+                    <th>What happened</th>
+                    <th>During</th>
+                    <th>Why</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${events.map((e) => {
+                    const [label, cls] = EVENT_LABEL[e.kind];
+                    return html`<tr>
+                      <td>${when(e.occurredAt)}</td>
+                      <td>${e.service}</td>
+                      <td class="mono">${e.endpoint === '*' ? 'every provider' : e.endpoint}</td>
+                      <td><span class="badge ${cls}">${label}</span></td>
+                      <td class="mono">${e.method ?? '—'}</td>
+                      <td class="err">${e.reason ?? ''}</td>
+                    </tr>`;
+                  })}
+                </tbody>
+              </table>
+            </div>
+            ${nextLink(`${ctx.basePath}/network`, events, pageSize)}`;
+
+  const body = html`${banner}
+    <h2>Stellar RPC providers</h2>
+    <p class="muted">
+      The API and worker call these in order. When one fails (unreachable, timeout, rate limit, HTTP
+      error), the call moves to the next one and the failed provider is retried after a back-off, so
+      the primary takes over again by itself once it recovers. A provider that serves another
+      network is never used. Checked live, at most every 30 seconds.
+    </p>
+    ${rpc.length === 0 ? '' : rpcTable}
+    <h2>Horizon</h2>
+    <p class="muted">
+      Payment ingestion and treasury balances read Horizon, not RPC: one-time payments keep settling
+      while every RPC provider is down.
+    </p>
+    ${horizonTable}
+    <h2>Provider failures and recoveries</h2>
+    <p class="muted">
+      Recorded by the API and worker when a provider changes state (one row per change, not per
+      call). "failed": calls moved to the next provider. "all providers down": RPC-backed work
+      stopped until one recovered. "wrong network": the URL is misconfigured.
+    </p>
+    ${history}`;
+  return layout(ctx, 'network', 'Network', body);
 }
 
 export function errorPage(ctx: PageContext | null, status: number, message: string): string {

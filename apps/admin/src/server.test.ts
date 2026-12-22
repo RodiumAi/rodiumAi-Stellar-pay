@@ -7,9 +7,10 @@ import type {
   PaymentDetail,
   PaymentFilter,
   PaymentRow,
+  RpcEventRow,
 } from './queries.js';
 import { buildServer, type AdminDeps } from './server.js';
-import type { StatusProbes } from './status.js';
+import type { RpcProbe, StatusProbes } from './status.js';
 
 const BASE = '/ops';
 const OWNER = 'owner@example.com';
@@ -53,7 +54,39 @@ const detail: PaymentDetail = {
   audit: [],
 };
 
-function setup(overrides: Partial<AdminDeps> = {}) {
+const upProbe: RpcProbe = {
+  endpoint: 'rpc.lightsail.network',
+  role: 'primary',
+  ok: true,
+  networkMatches: true,
+  protocolVersion: 30,
+  latestLedger: 66_124_846,
+  latencyMs: 120,
+  error: null,
+};
+
+const downProbe: RpcProbe = {
+  endpoint: 'dead-provider.example',
+  role: 'primary',
+  ok: false,
+  networkMatches: null,
+  protocolVersion: null,
+  latestLedger: null,
+  latencyMs: null,
+  error: 'unreachable (ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR)',
+};
+
+const rpcEvent: RpcEventRow = {
+  id: '01a182c6-eeaa-79fd-bd3c-9a3d18f21fe6',
+  service: 'worker',
+  endpoint: 'dead-provider.example',
+  kind: 'down',
+  method: 'getNetwork',
+  reason: '<b>unreachable</b>: fetch failed',
+  occurredAt: new Date('2026-12-14T13:13:31Z'),
+};
+
+function setup(overrides: Partial<AdminDeps> = {}, rpc: readonly RpcProbe[] = [upProbe]) {
   const queries = {
     overview: vi.fn(() => Promise.resolve(overview)),
     payments: vi.fn<(filter: PaymentFilter) => Promise<readonly PaymentRow[]>>(() =>
@@ -62,10 +95,22 @@ function setup(overrides: Partial<AdminDeps> = {}) {
     payment: vi.fn((id: string) => Promise.resolve(id === ID ? detail : null)),
     receipts: vi.fn(() => Promise.resolve([])),
     webhooks: vi.fn(() => Promise.resolve([])),
+    rpcEvents: vi.fn<(before: string | null) => Promise<readonly RpcEventRow[] | null>>(() =>
+      Promise.resolve([rpcEvent]),
+    ),
   } satisfies AdminQueries;
   const probes: StatusProbes = {
     treasury: () => Promise.resolve({ usdc: '0.1000000', xlm: '18.7299466' }),
     apiReady: () => Promise.resolve({ ready: true, checks: { database: true } }),
+    rpc: () => Promise.resolve(rpc),
+    horizon: () =>
+      Promise.resolve({
+        endpoint: 'horizon.stellar.org',
+        ok: true,
+        latestLedger: 66_124_846,
+        latencyMs: 80,
+        error: null,
+      }),
   };
   const authenticate = vi.fn((token: string | undefined) =>
     Promise.resolve(
@@ -196,10 +241,57 @@ describe('admin server', () => {
         payment: () => Promise.resolve(null),
         receipts: () => Promise.resolve([]),
         webhooks: () => Promise.resolve([]),
+        rpcEvents: () => Promise.resolve([]),
       },
     });
     const res = await get(BASE);
     expect(res.statusCode).toBe(500);
     expect(res.body).not.toContain('hunter2');
+  });
+
+  it('shows RPC health on the overview and links to Network when it is down', async () => {
+    const healthy = await setup().get(BASE);
+    expect(healthy.body).toContain('1 of 1 up');
+    expect(healthy.body).not.toContain('Something is down');
+
+    const down = await setup({}, [downProbe]).get(BASE);
+    expect(down.body).toContain('0 of 1 up');
+    expect(down.body).toContain('Something is down');
+    expect(down.body).toContain(`href="${BASE}/network"`);
+
+    const onFallback = await setup({}, [downProbe, { ...upProbe, role: 'fallback' }]).get(BASE);
+    expect(onFallback.body).toContain('1 of 2 up (on fallback)');
+  });
+
+  it('shows each provider, why it fails, and the escaped failure history', async () => {
+    const { get } = setup({}, [downProbe, { ...upProbe, role: 'fallback' }]);
+    const res = await get(`${BASE}/network`);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('aria-current="page">Network');
+    expect(res.body).toContain('unreachable (ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR)');
+    expect(res.body).toContain('fallback 1');
+    expect(res.body).toContain('The primary provider is failing; calls are running on a fallback.');
+    expect(res.body).toContain('horizon.stellar.org');
+    expect(res.body).toContain('2026-12-14 13:13 UTC');
+    expect(res.body).toContain('&lt;b&gt;unreachable&lt;/b&gt;');
+    expect(res.body).not.toContain('<b>unreachable');
+  });
+
+  it('says so when every provider is down, or none is configured', async () => {
+    const allDown = await setup({}, [downProbe]).get(`${BASE}/network`);
+    expect(allDown.body).toContain('No Stellar RPC provider is answering.');
+    const none = await setup({}, []).get(`${BASE}/network`);
+    expect(none.body).toContain('No RPC provider is configured for this dashboard');
+  });
+
+  it('explains a missing history table instead of failing', async () => {
+    const { get, queries } = setup();
+    queries.rpcEvents.mockResolvedValueOnce(null);
+    const res = await get(`${BASE}/network?before=${rpcEvent.id.toUpperCase()}`);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('migration 0007');
+    expect(queries.rpcEvents).toHaveBeenLastCalledWith(rpcEvent.id);
+    await get(`${BASE}/network?before=1;drop`);
+    expect(queries.rpcEvents).toHaveBeenLastCalledWith(null);
   });
 });
