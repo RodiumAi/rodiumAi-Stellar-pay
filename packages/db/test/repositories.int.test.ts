@@ -424,6 +424,6 @@ describe('cursors, audit log and leader lease', () => {
         method: null,
         reason: null,
       }),
-    ).rejects.toThrow(/permission denied/);
+    ).rejects.toThrow(/read-only transaction|permission denied/);
   });
 });
