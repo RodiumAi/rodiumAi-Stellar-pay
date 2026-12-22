@@ -122,7 +122,11 @@ export function withoutEmpty(
 
 /** The primary first, then each fallback once (a repeated URL would only retry the same host). */
 export function rpcEndpoints(primary: string, fallbacks: readonly string[]): readonly string[] {
-  const key = (u: string): string => u.replace(/\/+$/, '');
+  const key = (u: string): string => {
+    let end = u.length;
+    while (end > 0 && u.charAt(end - 1) === '/') end -= 1;
+    return u.slice(0, end);
+  };
   const seen = new Set<string>();
   return [primary, ...fallbacks].filter((u) => {
     if (seen.has(key(u))) return false;
