@@ -1,2 +1,9 @@
 # Accepted findings, each with a reason and an expiry: once the date passes the finding
 # fails the build again, so a missed upstream patch cannot be ignored forever.
+
+# libc6 2.36-9+deb12u14 in gcr.io/distroless/base-nossl-debian12 (CVE-2026-136270, glibc
+# privilege escalation in AT_SECURE, i.e. setuid/setgid, programs). Not reachable here: the
+# images contain no setuid or setgid file, run as nonroot and have no shell. Fixed in Debian
+# 2.36-9+deb12u15; on 2026-12-22 the newest distroless digest (be40c00…) still ships deb12u14.
+# Remove this entry and bump the digest in infra/docker/Dockerfile once distroless publishes it.
+CVE-2026-136270 exp:2027-01-05

@@ -40,6 +40,25 @@ if docker run --rm --entrypoint /nodejs/bin/node "$image" -e "
 fi
 echo "ok: no system libssl"
 
+# No setuid/setgid files: glibc AT_SECURE bugs (e.g. CVE-2026-136270, .trivyignore) need one.
+suid=$(docker run --rm --entrypoint /nodejs/bin/node "$image" -e "
+  const fs = require('node:fs');
+  const found = [];
+  const walk = (dir) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = (dir === '/' ? '' : dir) + '/' + e.name;
+      if (e.isDirectory()) { if (!['/proc', '/sys', '/dev'].includes(p)) walk(p); }
+      else if (e.isFile() && (fs.statSync(p).mode & 0o6000) !== 0) found.push(p);
+    }
+  };
+  walk('/');
+  process.stdout.write(found.length === 0 ? 'none' : found.join(' '));
+")
+[[ "$suid" == "none" ]] || { echo "FAIL: setuid/setgid files: $suid"; exit 1; }
+echo "ok: no setuid or setgid files"
+
 # With no configuration the service must exit 1 with a config error, not a crash.
 set +e
 out=$(docker run --rm --read-only --cap-drop ALL --network none "$image" 2>&1)
