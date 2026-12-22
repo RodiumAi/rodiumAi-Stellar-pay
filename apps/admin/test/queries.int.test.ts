@@ -131,9 +131,18 @@ describe('admin queries (rp_readonly)', () => {
     }
     const page = await queries.rpcEvents(null);
     const mine = (page ?? []).filter((e) => e.endpoint === `${tag}.example`);
-    expect(mine.map((e) => e.kind)).toEqual(['up', 'down']);
-    expect(mine[1]).toMatchObject({ service: 'worker', reason: 'HTTP 503' });
-    const older = await queries.rpcEvents(ids[1] ?? null);
-    expect((older ?? []).some((e) => e.id === ids[1])).toBe(false);
+    // Newest first = larger id first (two ids from one millisecond order by their random part).
+    const newestFirst = [...ids].sort().reverse();
+    expect(mine.map((e) => e.id)).toEqual(newestFirst);
+    const byId = new Map(mine.map((e) => [e.id, e]));
+    expect(byId.get(ids[0] ?? '')).toMatchObject({
+      service: 'worker',
+      kind: 'down',
+      reason: 'HTTP 503',
+    });
+    expect(byId.get(ids[1] ?? '')?.kind).toBe('up');
+    const older = await queries.rpcEvents(newestFirst[0] ?? null);
+    expect((older ?? []).map((e) => e.id)).not.toContain(newestFirst[0]);
+    expect((older ?? []).map((e) => e.id)).toContain(newestFirst[1]);
   });
 });
