@@ -80,9 +80,11 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: contracts
+      # Scout pinned: the master-branch mirror below and the detector cache key are for 0.3.17
+      # (0.3.18+ check out `main` and fail against the mirror). Bump all three together.
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
-          tool: cargo-deny,cargo-audit,cargo-scout-audit
+          tool: cargo-deny,cargo-audit,cargo-scout-audit@0.3.17
       # Scout compiles its detectors with a pinned nightly on first use (~15 min); cache both.
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
