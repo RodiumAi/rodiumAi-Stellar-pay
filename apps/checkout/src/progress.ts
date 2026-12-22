@@ -79,11 +79,38 @@ export function failStep(doc: Document, message: string): void {
   show(doc, 'progress-actions', true);
 }
 
-export function showTxLink(doc: Document, href: string): void {
+const MAINNET_PASSPHRASE = 'Public Global Stellar Network ; September 2015';
+
+/**
+ * Explorer page for a transaction: fixed origin and path, plus a hash that must be 64 hex
+ * characters. Nothing from the page or the network response can become part of the URL.
+ */
+export function explorerTxUrl(networkPassphrase: string, hash: string): string | null {
+  if (!/^[0-9a-f]{64}$/.test(hash)) return null;
+  const network = networkPassphrase === MAINNET_PASSPHRASE ? 'public' : 'testnet';
+  return `https://stellar.expert/explorer/${network}/tx/${hash}`;
+}
+
+export function showTxLink(doc: Document, networkPassphrase: string, hash: string): void {
   const link = doc.getElementById('tx-link');
-  if (link === null) return;
-  link.setAttribute('href', href);
+  const url = explorerTxUrl(networkPassphrase, hash);
+  if (link === null || url === null) return;
+  link.setAttribute('href', url);
   link.hidden = false;
+}
+
+/**
+ * Only a web return URL is followed, never `javascript:` or `data:` (the API already restricts
+ * origins at creation; local development may use http://localhost).
+ */
+export function safeReturnUrl(value: string | null): string | null {
+  if (value === null) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 export type Tone = 'ok' | 'warn' | 'bad';
