@@ -24,21 +24,49 @@ nothing: refunds, key rotation and settings stay in the runbooks until later pha
   trusted proxy hop). Refused sign-ins and rate-limit hits are logged with `security: true`.
 - **Mounted under a configurable path** (`ADMIN_BASE_PATH`); the path itself is not a secret.
 
+## Pages
+
+| Page         | What it answers                                                                                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Overview** | Is everything up (API, worker, Stellar RPC, treasury)? Recent volume and open problems. A red banner links to Network when RPC or the worker is down. |
+| Payments     | Every payment, searchable by id, order id or memo; one payment with receipts and webhooks.                                                            |
+| Receipts     | Money on-chain that matched, matched nothing (follow the unmatched-payment runbook), or was ignored.                                                  |
+| Webhooks     | Deliveries waiting, dead, or delivered, with the last error.                                                                                          |
+| **Network**  | Which Stellar provider is failing **and why**, and since when (below).                                                                                |
+
+### Network
+
+- **Stellar RPC providers**: each configured provider, probed live (at most every 30 s), with
+  role (primary or fallback N), status (`up`, `down`, `wrong network`), protocol version, latest
+  ledger, how many ledgers it is behind the best answer, response time, and the reason it fails
+  in plain words: `unreachable (ENOTFOUND)`, `unreachable (ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR)`,
+  `HTTP 429`, `timed out after 4 s`, `RPC error -32603: …`, `serves another network`.
+- **Horizon**: the same for Horizon, which payment ingestion and treasury balances use.
+- **Provider failures and recoveries**: the history the API and worker record whenever a
+  provider changes state: failed (calls moved to the next provider), recovered, wrong network, or
+  all providers down. Newest first, 50 per page. It needs migration 0007; until that runs, the
+  page says so instead of failing.
+- Only hosts are shown, never full URLs: provider URLs can contain an API key.
+
+What to do with what you see: [runbooks/rpc-provider-outage.md](runbooks/rpc-provider-outage.md).
+
 ## Configuration
 
-| Variable                | Required    | Meaning                                                             |
-| ----------------------- | ----------- | ------------------------------------------------------------------- |
-| `ADMIN_BASE_PATH`       | yes         | Path the dashboard lives under, e.g. `/admin`                       |
-| `ADMIN_ALLOWED_EMAILS`  | yes         | Comma-separated emails allowed in (case-insensitive)                |
-| `ADMIN_AUTH`            | no (`alb`)  | `alb` (production) or `dev` (no sign-in; refused in production)     |
-| `ADMIN_ALB_ARN`         | with `alb`  | ARN of the load balancer whose tokens are accepted                  |
-| `ADMIN_LOGOUT_URL`      | no          | Identity-provider logout URL; enables "Sign out"                    |
-| `ADMIN_DEV_EMAIL`       | with `dev`  | Identity used in dev mode                                           |
-| `DATABASE_URL_READONLY` | yes         | Connection URL for `rp_readonly`                                    |
-| `RP_STELLAR_NETWORK`    | yes         | `testnet` or `mainnet` (explorer links, USDC issuer, Horizon)       |
-| `MERCHANT_ADDRESS`      | yes         | Treasury account shown with its live balance                        |
-| `ADMIN_API_READY_URL`   | no          | The API's `/v1/health/ready` URL, shown on the overview             |
-| `PORT`                  | no (`8081`) | Listen port; `/health/live` (no sign-in) is the load balancer check |
+| Variable                       | Required    | Meaning                                                             |
+| ------------------------------ | ----------- | ------------------------------------------------------------------- |
+| `ADMIN_BASE_PATH`              | yes         | Path the dashboard lives under, e.g. `/admin`                       |
+| `ADMIN_ALLOWED_EMAILS`         | yes         | Comma-separated emails allowed in (case-insensitive)                |
+| `ADMIN_AUTH`                   | no (`alb`)  | `alb` (production) or `dev` (no sign-in; refused in production)     |
+| `ADMIN_ALB_ARN`                | with `alb`  | ARN of the load balancer whose tokens are accepted                  |
+| `ADMIN_LOGOUT_URL`             | no          | Identity-provider logout URL; enables "Sign out"                    |
+| `ADMIN_DEV_EMAIL`              | with `dev`  | Identity used in dev mode                                           |
+| `DATABASE_URL_READONLY`        | yes         | Connection URL for `rp_readonly`                                    |
+| `RP_STELLAR_NETWORK`           | yes         | `testnet` or `mainnet` (explorer links, USDC issuer, Horizon)       |
+| `MERCHANT_ADDRESS`             | yes         | Treasury account shown with its live balance                        |
+| `ADMIN_API_READY_URL`          | no          | The API's `/v1/health/ready` URL, shown on the overview             |
+| `RP_STELLAR_RPC_URL`           | no          | Primary RPC provider to probe on Network (testnet: SDF default)     |
+| `RP_STELLAR_RPC_FALLBACK_URLS` | no          | Comma-separated fallback providers to probe, same as the services   |
+| `PORT`                         | no (`8081`) | Listen port; `/health/live` (no sign-in) is the load balancer check |
 
 ## Local run
 

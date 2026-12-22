@@ -2,15 +2,16 @@
 
 One file per runbook listed in `docs/context.md` §20, plus key rotation for every secret in §12.4.
 
-| Runbook                                      | Use it when                                                                                                    |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| [unmatched-payment.md](unmatched-payment.md) | `receipts_unmatched_total` rises or an `unmatched_receipt` alert fires: money arrived that no payment claimed. |
-| [refunds.md](refunds.md)                     | Money has to go back to a payer (overpayment, late payment, unmatched receipt, merchant decision).             |
-| [rotation.md](rotation.md)                   | A secret reaches its rotation date (§12.4), a person with access leaves, or a secret may have leaked.          |
-| [keeper-compromise.md](keeper-compromise.md) | The keeper key may be exposed, or the keeper account sends transactions the worker did not ask for.            |
-| [kill-switch.md](kill-switch.md)             | Something is wrong enough that new crypto payments and subscription charges must stop now.                     |
-| [ingestion-stuck.md](ingestion-stuck.md)     | `ingest_lag_ledgers` is above 20, or the Horizon/RPC provider is down or returning errors.                     |
-| [database-restore.md](database-restore.md)   | Data in Supabase is lost or corrupted, or the Supabase account is unavailable; also the monthly restore drill. |
+| Runbook                                          | Use it when                                                                                                    |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| [unmatched-payment.md](unmatched-payment.md)     | `receipts_unmatched_total` rises or an `unmatched_receipt` alert fires: money arrived that no payment claimed. |
+| [refunds.md](refunds.md)                         | Money has to go back to a payer (overpayment, late payment, unmatched receipt, merchant decision).             |
+| [rotation.md](rotation.md)                       | A secret reaches its rotation date (§12.4), a person with access leaves, or a secret may have leaked.          |
+| [keeper-compromise.md](keeper-compromise.md)     | The keeper key may be exposed, or the keeper account sends transactions the worker did not ask for.            |
+| [kill-switch.md](kill-switch.md)                 | Something is wrong enough that new crypto payments and subscription charges must stop now.                     |
+| [ingestion-stuck.md](ingestion-stuck.md)         | `ingest_lag_ledgers` is above 20, or the Horizon/RPC provider is down or returning errors.                     |
+| [rpc-provider-outage.md](rpc-provider-outage.md) | Admin → Network shows a provider down, or `rpc_endpoint_down` / `rpc_unavailable` / `rpc_wrong_network` fires. |
+| [database-restore.md](database-restore.md)       | Data in Supabase is lost or corrupted, or the Supabase account is unavailable; also the monthly restore drill. |
 
 ## Shared conventions
 

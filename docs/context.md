@@ -790,6 +790,8 @@ Anything else returns `422 invalid_transaction` and is logged as a security even
 type NetworkConfig = {
   readonly passphrase: string;
   readonly rpcUrl: string;
+  /** rpcUrl first, then RP_STELLAR_RPC_FALLBACK_URLS; added 2026-12-22. */
+  readonly rpcUrls: readonly string[];
   readonly horizonUrl: string;
   readonly usdc: {
     readonly code: 'USDC';
@@ -805,6 +807,8 @@ type NetworkConfig = {
 ```
 
 Testnet and mainnet configs live in separate files. The service refuses to start if the configured network passphrase does not match what the RPC endpoint reports.
+
+- Decision (2026-12-22): **several RPC providers with automatic failover.** A dead mainnet provider (QuickNode, TLS refused) made the worker exit at start-up from 2026-12-14; it shares the ECS task with the API, so production was down for eight days and no alarm fired. The API and worker now call RPC through a failover client (`packages/stellar/src/rpc-failover.ts`) over `RP_STELLAR_RPC_URL` plus up to four `RP_STELLAR_RPC_FALLBACK_URLS`. Provider failures (unreachable, timeout, HTTP error, JSON-RPC internal error) move the call to the next provider with back-off. Every provider must report the configured passphrase before use: the worker still refuses to start with a wrong-network URL, but **no provider answering no longer stops a service** (Horizon ingestion does not need RPC). State changes are logged (`rpc_endpoint_down`, `rpc_unavailable`, `rpc_wrong_network`), stored in `rpc_endpoint_events` (migration 0007) and shown on the admin Network page. Only hosts are logged or stored: provider URLs can contain keys. The primary is Lightsail's free public RPC; the reasons and the provider test are in `docs/runbooks/rpc-provider-outage.md`.
 
 ---
 
