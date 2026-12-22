@@ -1,4 +1,17 @@
-# Mirrors contracts/deny.toml: crypto-bigint 0.5 timing leaks, via soroban-env-host's
-# elliptic-curve 0.13 (also in SDK 29). Host/test-only, absent from the wasm32v1-none build.
+# Mirrors contracts/deny.toml, where each entry has its reason (crypto-bigint, heapless,
+# curve25519-dalek AVX-512, chrono unmaintained); none reachable in the contract WASM.
 [advisories]
-ignore = ["RUSTSEC-2026-0387"]
+ignore = [
+  "RUSTSEC-2026-0387",
+  "RUSTSEC-2026-0574",
+  "RUSTSEC-2026-0575",
+  "RUSTSEC-2026-0576",
+  "RUSTSEC-2026-0577",
+  "RUSTSEC-2026-0578",
+  "RUSTSEC-2026-0579",
+  "RUSTSEC-2026-0580",
+  "RUSTSEC-2026-0581",
+  "RUSTSEC-2026-0582",
+  "RUSTSEC-2026-0620",
+  "RUSTSEC-2026-0543",
+]

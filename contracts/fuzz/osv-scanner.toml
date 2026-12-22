@@ -15,3 +15,43 @@ reason = "transitive via soroban-env-host; not in contract WASM; re-check on SDK
 [[IgnoredVulns]]
 id = "GHSA-qwgh-2vcv-g2f7"
 reason = "build-time macros and soroban-env-host only; not in contract WASM; re-check on SDK upgrades"
+
+# heapless 0.8 via stellar-strkey 0.0.16 (soroban-sdk 28): only String/Vec of bytes in the WASM;
+# the advisories are in other types or need unwinding (panic = "abort"). See deny.toml.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0574"
+reason = "heapless 0.8 via soroban-sdk 28; affected APIs unused or need unwinding; re-check on SDK upgrades"
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0575"
+reason = "heapless 0.8 via soroban-sdk 28; affected APIs unused or need unwinding; re-check on SDK upgrades"
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0576"
+reason = "heapless 0.8 via soroban-sdk 28; affected APIs unused or need unwinding; re-check on SDK upgrades"
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0577"
+reason = "heapless 0.8 via soroban-sdk 28; affected APIs unused or need unwinding; re-check on SDK upgrades"
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0578"
+reason = "heapless 0.8 via soroban-sdk 28; affected APIs unused or need unwinding; re-check on SDK upgrades"
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0579"
+reason = "heapless 0.8 via soroban-sdk 28; affected APIs unused or need unwinding; re-check on SDK upgrades"
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0580"
+reason = "heapless 0.8 via soroban-sdk 28; affected APIs unused or need unwinding; re-check on SDK upgrades"
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0581"
+reason = "heapless 0.8 via soroban-sdk 28; affected APIs unused or need unwinding; re-check on SDK upgrades"
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0582"
+reason = "heapless 0.8 via soroban-sdk 28; affected APIs unused or need unwinding; re-check on SDK upgrades"
+
+# curve25519-dalek 4.1.3 (AVX-512 backend only) via soroban-env-host: host/test-only, not in WASM.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0620"
+reason = "AVX-512 backend only; host/test-only; not in contract WASM; re-check on SDK upgrades"
+
+# chrono unmaintained (not a vulnerability), via serde_with in stellar-xdr: host/build only.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "unmaintained notice; host/build-only; re-check on SDK upgrades"
