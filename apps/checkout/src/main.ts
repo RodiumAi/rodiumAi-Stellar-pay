@@ -5,6 +5,7 @@ import {
   outcomeFor,
   redirectText,
   resetProgress,
+  safeReturnUrl,
   setPhase,
   setStep,
   showOutcome,
@@ -85,8 +86,8 @@ function finish(s: StatusResponse): void {
   finished = true;
   clearTimeout(timer);
   if (confirmingSince !== null) setStep(document, 'confirm', 'done');
-  showOutcome(document, outcomeFor(s.status, s.amount_received), s.return_url);
-  const returnUrl = s.return_url;
+  const returnUrl = safeReturnUrl(s.return_url);
+  showOutcome(document, outcomeFor(s.status, s.amount_received), returnUrl);
   if (returnUrl === null) return;
   let left = REDIRECT_SECONDS;
   setText(document, 'result-redirect', redirectText(returnUrl, left));
@@ -165,7 +166,7 @@ function payWithWallet(): void {
       }),
     )
     .then((sent) => {
-      if (sent.hash !== null) showTxLink(document, `${data.explorerTxUrl}${sent.hash}`);
+      if (sent.hash !== null) showTxLink(document, data.networkPassphrase, sent.hash);
       advanceTo(
         document,
         'confirm',

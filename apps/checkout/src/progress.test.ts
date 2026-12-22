@@ -4,10 +4,12 @@ import {
   activeStep,
   advanceTo,
   displayAmount,
+  explorerTxUrl,
   failStep,
   outcomeFor,
   redirectText,
   resetProgress,
+  safeReturnUrl,
   setPhase,
   showOutcome,
   showTxLink,
@@ -76,12 +78,31 @@ describe('checkout confirmation sequence', () => {
     expect(doc.getElementById('progress-actions')?.hidden).toBe(true);
   });
 
-  it('links the sent transaction without building markup', () => {
+  it('links the sent transaction on the right network, and only a real hash', () => {
+    const hash = 'ab'.repeat(32);
     const doc = page();
-    showTxLink(doc, 'https://stellar.expert/explorer/testnet/tx/abc');
+    showTxLink(doc, 'Test SDF Network ; September 2015', hash);
     const link = doc.getElementById('tx-link');
     expect(link?.hidden).toBe(false);
-    expect(link?.getAttribute('href')).toBe('https://stellar.expert/explorer/testnet/tx/abc');
+    expect(link?.getAttribute('href')).toBe(`https://stellar.expert/explorer/testnet/tx/${hash}`);
+    expect(explorerTxUrl('Public Global Stellar Network ; September 2015', hash)).toBe(
+      `https://stellar.expert/explorer/public/tx/${hash}`,
+    );
+    expect(explorerTxUrl('x', 'javascript:alert(1)')).toBeNull();
+    expect(explorerTxUrl('x', 'AB'.repeat(32))).toBeNull();
+
+    const other = page();
+    showTxLink(other, 'x', '../../evil');
+    expect(other.getElementById('tx-link')?.hidden).toBe(true);
+  });
+
+  it('follows only web return URLs', () => {
+    expect(safeReturnUrl('https://app.example.com/r?o=1')).toBe('https://app.example.com/r?o=1');
+    expect(safeReturnUrl('javascript:alert(1)')).toBeNull();
+    expect(safeReturnUrl('http://localhost:3000/r')).toBe('http://localhost:3000/r');
+    expect(safeReturnUrl('data:text/html,hi')).toBeNull();
+    expect(safeReturnUrl('not a url')).toBeNull();
+    expect(safeReturnUrl(null)).toBeNull();
   });
 
   it('shows the outcome with a way back to the merchant', () => {

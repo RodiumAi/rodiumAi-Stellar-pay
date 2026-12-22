@@ -6,8 +6,6 @@ export interface CheckoutData {
   readonly statusUrl: string;
   readonly prepareUrl: string;
   readonly submitUrl: string;
-  /** Block explorer page for a transaction hash: `<explorerTxUrl><hash>`. */
-  readonly explorerTxUrl: string;
 }
 
 export function readCheckoutData(doc: Document): CheckoutData {
