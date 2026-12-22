@@ -8,7 +8,15 @@ minimumReleaseAge: 20160
 strictPeerDependencies: true
 # Lifecycle scripts are blocked unless the package is listed here.
 onlyBuiltDependencies: []
-# minimatch < 11.0.1: glob DoS (GHSA-g3hv-75wg-m249). Dev only (eslint, typescript-eslint), which
-# still ask for ^10; drop this once they accept 11.
+# Dev-only transitive fixes; drop each once its parent depends on the fixed range itself.
+# minimatch: glob DoS (GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw), via eslint/typescript-eslint.
+# cross-spawn: Windows command/argument injection (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh,
+#   GHSA-w3gc-668g-rf8f), via eslint; CI and development run on Linux and macOS.
+# parse5: DoS through low-surrogate pairing (GHSA-wp8c-jm64-5g84), via @types/jsdom.
+# semver 7: ReDoS in range parsing (GHSA-rfgr-cjwv-66j6), via typescript-eslint and
+#   @stellar/freighter-api (checkout build; ranges are ours, not user input).
 overrides:
-  minimatch: ^11.0.1
+  minimatch: ^11.0.7
+  cross-spawn: ^7.1.1
+  parse5: ^8.1.1
+  'semver@^7': ^7.8.6
