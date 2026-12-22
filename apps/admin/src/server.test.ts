@@ -9,6 +9,7 @@ import type {
   PaymentRow,
   RpcEventRow,
 } from './queries.js';
+import type { BrandAssets } from './brand.js';
 import { buildServer, type AdminDeps } from './server.js';
 import type { RpcProbe, StatusProbes } from './status.js';
 
@@ -146,7 +147,15 @@ function setup(overrides: Partial<AdminDeps> = {}, rpc: readonly RpcProbe[] = [u
 describe('admin server', () => {
   it('requires a verified sign-in on every dashboard path', async () => {
     const { get } = setup();
-    for (const path of [BASE, `${BASE}/`, `${BASE}/payments`, `${BASE}/admin.css`, `${BASE}/x`]) {
+    for (const path of [
+      BASE,
+      `${BASE}/`,
+      `${BASE}/payments`,
+      `${BASE}/admin.css`,
+      `${BASE}/assets/favicon.svg`,
+      `${BASE}/theme?set=dark`,
+      `${BASE}/x`,
+    ]) {
       expect((await get(path, null)).statusCode).toBe(401);
     }
   });
@@ -267,7 +276,7 @@ describe('admin server', () => {
     const { get } = setup({}, [downProbe, { ...upProbe, role: 'fallback' }]);
     const res = await get(`${BASE}/network`);
     expect(res.statusCode).toBe(200);
-    expect(res.body).toContain('aria-current="page">Network');
+    expect(res.body).toMatch(/aria-current="page"\s*>\s*<svg[^]*?<\/svg>Network/);
     expect(res.body).toContain('unreachable (ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR)');
     expect(res.body).toContain('fallback 1');
     expect(res.body).toContain('The primary provider is failing; calls are running on a fallback.');
@@ -293,5 +302,72 @@ describe('admin server', () => {
     expect(queries.rpcEvents).toHaveBeenLastCalledWith(rpcEvent.id);
     await get(`${BASE}/network?before=1;drop`);
     expect(queries.rpcEvents).toHaveBeenLastCalledWith(null);
+  });
+
+  it('serves the RodiumAi brand files and fonts from its own origin only', async () => {
+    const brand: BrandAssets = new Map([
+      ['open-sauce-sans-400.woff', { type: 'font/woff', body: Buffer.from('wOFF') }],
+      ['favicon.svg', { type: 'image/svg+xml', body: Buffer.from('<svg/>') }],
+    ]);
+    const { get } = setup({ brand });
+    const page = await get(BASE);
+    expect(page.headers['content-security-policy']).toContain("font-src 'self'");
+    expect(page.headers['content-security-policy']).not.toContain('script-src');
+    expect(page.body).toContain(`href="${BASE}/assets/favicon.svg"`);
+    expect(page.body).toContain('class="logo"');
+
+    const font = await get(`${BASE}/assets/open-sauce-sans-400.woff`);
+    expect(font.statusCode).toBe(200);
+    expect(font.headers['content-type']).toBe('font/woff');
+    expect(font.headers['cache-control']).toBe('private, max-age=86400');
+    expect((await get(`${BASE}/assets/..%2Fmain.js`)).statusCode).toBe(404);
+
+    const css = await get(`${BASE}/admin.css`);
+    expect(css.body).toContain(`url('${BASE}/assets/open-sauce-sans-400.woff')`);
+  });
+
+  it('falls back to a text wordmark and system fonts without the brand kit', async () => {
+    const { get } = setup();
+    expect((await get(BASE)).body).toContain('class="wordmark"');
+    expect((await get(`${BASE}/admin.css`)).body).not.toContain('@font-face');
+    expect((await get(`${BASE}/assets/favicon.svg`)).statusCode).toBe(404);
+  });
+
+  it('remembers the theme in a cookie and only returns to dashboard pages', async () => {
+    const { get, app } = setup();
+    const set = await get(
+      `${BASE}/theme?set=dark&back=${encodeURIComponent(`${BASE}/payments?q=a`)}`,
+    );
+    expect(set.statusCode).toBe(302);
+    expect(set.headers.location).toBe(`${BASE}/payments?q=a`);
+    expect(String(set.headers['set-cookie'])).toMatch(
+      /^stelpay-admin-theme=dark; Path=\/ops; Max-Age=\d+; Secure; HttpOnly; SameSite=Lax$/,
+    );
+    for (const back of [
+      'https://evil.example',
+      '//evil.example',
+      `${BASE}//evil.example`,
+      '/opsx',
+    ]) {
+      const res = await get(`${BASE}/theme?set=light&back=${encodeURIComponent(back)}`);
+      expect(res.headers.location).toBe(BASE);
+    }
+    const reset = await get(`${BASE}/theme?set=bogus`);
+    expect(String(reset.headers['set-cookie'])).toContain(
+      'stelpay-admin-theme=; Path=/ops; Max-Age=0',
+    );
+
+    const dark = await app.inject({
+      method: 'GET',
+      url: BASE,
+      headers: { 'x-amzn-oidc-data': 'good', cookie: 'a=1; stelpay-admin-theme=dark' },
+    });
+    expect(dark.body).toContain('<html lang="en"  data-theme="dark">');
+    const tampered = await app.inject({
+      method: 'GET',
+      url: BASE,
+      headers: { 'x-amzn-oidc-data': 'good', cookie: 'stelpay-admin-theme="><script>' },
+    });
+    expect(tampered.body).not.toContain('data-theme');
   });
 });

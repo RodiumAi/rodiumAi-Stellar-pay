@@ -33,7 +33,8 @@ RUN for app in api worker signer admin; do \
       pnpm --filter "@rp/$app" deploy --legacy --prod "/out/$app" || exit 1; \
     done \
  && cp -r apps/checkout/dist /out/api/checkout \
- && cp -r apps/docs/dist /out/api/docs
+ && cp -r apps/docs/dist /out/api/docs \
+ && cp -r apps/docs/src/brand /out/admin/brand
 # Node's C++ runtime libraries, kept at their multiarch paths for the runtime image.
 # (relative to / because cp --parents resolves parent directories from the working dir)
 RUN mkdir -p /out/syslib \
@@ -69,6 +70,8 @@ CMD ["dist/main.js"]
 FROM runtime AS admin
 COPY --from=build /out/admin /app
 COPY infra/supabase/supabase-root-2021-ca.crt /app/certs/supabase-root-2021-ca.crt
+# RodiumAi fonts and logos, shared with the docs and checkout.
+ENV ADMIN_BRAND_DIR=/app/brand
 EXPOSE 8081
 CMD ["dist/main.js"]
 
