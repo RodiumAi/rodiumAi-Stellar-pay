@@ -18,7 +18,10 @@ export interface NetworkConstants {
 export interface NetworkConfig {
   readonly name: NetworkName;
   readonly passphrase: string;
+  /** The primary RPC provider (`RP_STELLAR_RPC_URL`). */
   readonly rpcUrl: string;
+  /** The primary, then the fallbacks (`RP_STELLAR_RPC_FALLBACK_URLS`), deduplicated. */
+  readonly rpcUrls: readonly string[];
   readonly horizonUrl: string;
   readonly usdc: NetworkConstants['usdc'];
   readonly merchant: StellarAddress;

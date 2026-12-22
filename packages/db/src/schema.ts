@@ -130,6 +130,19 @@ export interface AuditLogTable {
   created_at: ColumnType<Date, Date | undefined, never>;
 }
 
+export type RpcEventKind = 'down' | 'up' | 'wrong_network' | 'all_down';
+
+/** Migration 0007: RPC provider state changes (append-only). */
+export interface RpcEndpointEventsTable {
+  id: string;
+  service: 'api' | 'worker';
+  endpoint: string;
+  kind: RpcEventKind;
+  method: string | null;
+  reason: string | null;
+  occurred_at: ColumnType<Date, Date | undefined, never>;
+}
+
 export interface Database {
   payments: PaymentsTable;
   subscriptions: SubscriptionsTable;
@@ -139,6 +152,7 @@ export interface Database {
   outbox_events: OutboxEventsTable;
   ingest_cursors: IngestCursorsTable;
   audit_log: AuditLogTable;
+  rpc_endpoint_events: RpcEndpointEventsTable;
 }
 
 export type PaymentRow = Selectable<PaymentsTable>;
