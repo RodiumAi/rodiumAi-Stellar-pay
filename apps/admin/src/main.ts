@@ -3,8 +3,10 @@ import { resolveSecretFiles } from '@rp/config/secret-files';
 import { ok } from '@rp/core/result';
 import { createDb, createPool } from '@rp/db/connection';
 import { createLogger } from '@rp/security/logger';
+import { fileURLToPath } from 'node:url';
 import { loadAdminConfig } from './admin-config.js';
 import { createAlbVerifier } from './alb-auth.js';
+import { loadBrandAssets } from './brand.js';
 import { createAdminQueries } from './queries.js';
 import { buildServer } from './server.js';
 import { createStatusProbes } from './status.js';
@@ -39,6 +41,14 @@ async function main(): Promise<void> {
   }
   if (auth.mode === 'dev') logger.warn({ admin: auth.devEmail }, 'ADMIN_AUTH=dev: no sign-in');
 
+  // The RodiumAi brand kit shared with the docs and checkout. The image copies it to /app/brand;
+  // in the repo it is read from apps/docs/src/brand. Missing files only cost the brand fonts.
+  const brandDir =
+    process.env['ADMIN_BRAND_DIR'] ??
+    fileURLToPath(new URL('../../docs/src/brand/', import.meta.url));
+  const brand = loadBrandAssets(brandDir);
+  if (!brand.ok) logger.warn({ error: brand.error }, 'brand assets missing: system fonts, no logo');
+
   const app = buildServer({
     basePath: c.basePath,
     network: c.network,
@@ -57,6 +67,7 @@ async function main(): Promise<void> {
     }),
     logger,
     now: () => new Date(),
+    brand: brand.ok ? brand.value : null,
   });
 
   const shutdown = (): void => {

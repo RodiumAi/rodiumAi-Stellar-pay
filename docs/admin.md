@@ -18,11 +18,24 @@ nothing: refunds, key rotation and settings stay in the runbooks until later pha
 - **Its own service.** Separate container, task role and secret, so the public API gains no new
   permissions. The listener rule forwards only the dashboard path (and the login callback).
 - **Hardened pages.** Server-rendered HTML with escaping by default (`src/html.ts`), no scripts
-  (`script-src` is not allowed at all), styles only from its own stylesheet, `no-store`,
-  `noindex`, never framed. Each request is logged with the signed-in email (access trail).
+  (`script-src` is not allowed at all), styles and fonts only from the service itself, `no-store`
+  pages, `noindex`, never framed. Each request is logged with the signed-in email (access trail).
 - **Rate-limited** per client address (120 requests a minute; the load balancer is the only
   trusted proxy hop). Refused sign-ins and rate-limit hits are logged with `security: true`.
 - **Mounted under a configurable path** (`ADMIN_BASE_PATH`); the path itself is not a secret.
+
+## Design
+
+Same design language as the StelPay docs and hosted checkout (RodiumAi brand, see
+`apps/docs/src/docs.css`): Open Sauce Sans, the RodiumAi logo, neutral surfaces with orange
+only as the accent, a sidebar for navigation, and light and dark themes. Dark mode follows the
+system setting; the moon/sun button in the top bar pins a theme in a cookie (plain links, since
+the CSP allows no scripts).
+
+The fonts and logos are the brand kit in `apps/docs/src/brand`, read once at startup from
+`ADMIN_BRAND_DIR` (the image copies them to `/app/brand`) and served under `<base>/assets/`
+behind the same sign-in. If they are missing, the dashboard logs a warning and falls back to
+system fonts and a text wordmark.
 
 ## Pages
 
@@ -66,6 +79,7 @@ What to do with what you see: [runbooks/rpc-provider-outage.md](runbooks/rpc-pro
 | `ADMIN_API_READY_URL`          | no          | The API's `/v1/health/ready` URL, shown on the overview             |
 | `RP_STELLAR_RPC_URL`           | no          | Primary RPC provider to probe on Network (testnet: SDF default)     |
 | `RP_STELLAR_RPC_FALLBACK_URLS` | no          | Comma-separated fallback providers to probe, same as the services   |
+| `ADMIN_BRAND_DIR`              | no          | RodiumAi brand kit (fonts, logos); default `apps/docs/src/brand`    |
 | `PORT`                         | no (`8081`) | Listen port; `/health/live` (no sign-in) is the load balancer check |
 
 ## Local run
