@@ -271,7 +271,7 @@ async function main(): Promise<void> {
 main().catch((error: unknown) => {
   const message = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error';
   process.stderr.write(
-    `worker failed to start: ${message.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>')}\n`,
+    `worker failed to start: ${message.slice(0, 2000).replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>')}\n`,
   );
   process.exit(1);
 });

@@ -82,7 +82,11 @@ const MAX_REASON = 200;
 
 /** Error text without any URL in it (a provider URL may contain its API key). */
 function clean(text: string): string {
-  return text.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>').slice(0, MAX_REASON);
+  // Bounded first: the pattern scans each start position, so keep its input short.
+  return text
+    .slice(0, MAX_REASON * 4)
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>')
+    .slice(0, MAX_REASON);
 }
 
 /**

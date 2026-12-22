@@ -93,7 +93,10 @@ export function probeError(error: unknown): string {
     if (error instanceof SyntaxError) return 'answered with something other than JSON';
     return error instanceof Error ? error.message : 'unknown error';
   })();
-  return text.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>').slice(0, 200);
+  return text
+    .slice(0, 800)
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>')
+    .slice(0, 200);
 }
 
 async function rpcCall(
